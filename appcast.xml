@@ -2,22 +2,22 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Perch</title>
-    <link>https://github.com/maxthegray/Perch/releases/download/v1.12.1/Perch.zip</link>
+    <link>https://github.com/maxthegray/Perch/releases/download/v1.12.2/Perch.zip</link>
     <description>Auto-update feed for Perch.</description>
     <language>en</language>
     <item>
-      <title>Version 1.12.1</title>
+      <title>Version 1.12.2</title>
       <description><![CDATA[
 <ul>
-  <li><b>Better problem reports</b><br>Reports now include a short list of what you did right before the problem, like the shelf opening or a drag out. File names and contents are never included.</li>
+  <li><b>New files show right away</b><br>When a new download or screenshot is waiting, touching the edge shows the shelf straight away, with no fade.</li>
 </ul>
       ]]></description>
       <sparkle:fullReleaseNotesLink>https://github.com/maxthegray/Perch/releases</sparkle:fullReleaseNotesLink>
-      <pubDate>Sat, 28 Nov 2026 04:18:10 +0000</pubDate>
-      <sparkle:version>1120010</sparkle:version>
-      <sparkle:shortVersionString>1.12.1</sparkle:shortVersionString>
+      <pubDate>Mon, 30 Nov 2026 17:26:19 +0000</pubDate>
+      <sparkle:version>1120020</sparkle:version>
+      <sparkle:shortVersionString>1.12.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.1/Perch.zip" sparkle:edSignature="qCa7oWKWhhl8nh8Zn8yYW7NhXkaeVENjUpQ/9Ad07XC2f+OR6ZiccGfwHhPXgcCSdYzOX3fBX4a+n0GSpGfBBA==" length="4619603" type="application/octet-stream" />
+      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.2/Perch.zip" sparkle:edSignature="9l2pG/R775iwVkjt6/BJELZXS/Fq+Yts4XVqlTuyVfgSpP1g4Y89wIJ9NYeM6QJG8+mJAptOM64QQEcYYThABw==" length="4619512" type="application/octet-stream" />
     </item>
   </channel>
 </rss>
