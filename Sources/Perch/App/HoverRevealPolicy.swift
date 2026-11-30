@@ -24,9 +24,10 @@ enum HoverRevealPolicy {
     static func peeks(
         peekEnabled: Bool,
         revealOnHoverEnabled: Bool,
-        deliberate: Bool
+        deliberate: Bool,
+        hasLiveGhosts: Bool = false
     ) -> Bool {
-        peekEnabled && revealOnHoverEnabled && !deliberate
+        peekEnabled && revealOnHoverEnabled && !deliberate && !hasLiveGhosts
     }
 
     /// Whether a plain (non-drag) pointer entry into an edge catch zone may arm a reveal.

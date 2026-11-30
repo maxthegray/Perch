@@ -87,4 +87,10 @@ final class HoverRevealPolicyTests: XCTestCase {
             )
         )
     }
+
+    func testNoPeekWhileANewFileIsWaiting() {
+        XCTAssertFalse(HoverRevealPolicy.peeks(
+            peekEnabled: true, revealOnHoverEnabled: true, deliberate: false, hasLiveGhosts: true
+        ))
+    }
 }

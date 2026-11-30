@@ -3238,14 +3238,17 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         let peeks = !panel.isVisible && HoverRevealPolicy.peeks(
             peekEnabled: peekOnHover,
             revealOnHoverEnabled: revealOnHover,
-            deliberate: controlHeldAtArm || restRevealGranted
+            deliberate: controlHeldAtArm || restRevealGranted,
+            hasLiveGhosts: arrivals.hasLiveGhosts
         )
+        // A waiting new file is worth showing outright, solid and without the dwell.
+        let showsAtOnce = peeks || arrivals.hasLiveGhosts
         // Never peek over a pointer that is busy: a held button is a scrollbar drag or a
         // text selection running along the edge, not a reach for the shelf.
         if peeks, NSEvent.pressedMouseButtons != 0 { return }
         openTask = Task { @MainActor [weak self] in
             try? await Task.sleep(
-                for: peeks ? HoverRevealPolicy.peekRevealDwell : HoverRevealPolicy.solidRevealDwell
+                for: showsAtOnce ? HoverRevealPolicy.peekRevealDwell : HoverRevealPolicy.solidRevealDwell
             )
             guard let self, !Task.isCancelled else { return }
             // The pointer has to have *stayed* at the edge. Nothing used to re-check this,
