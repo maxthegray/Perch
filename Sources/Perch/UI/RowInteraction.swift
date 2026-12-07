@@ -83,6 +83,10 @@ final class RowInteractionState: ObservableObject {
     @Published var renamingItemID: UUID?
     /// "Triple-click to put away", shown on an empty shelf that has been out a while.
     @Published var showsPutAwayTip = false
+    /// Clicks so far toward a triple-click on an empty shelf (0 when not counting).
+    @Published var putAwayClicks = 0
+    /// Keeps the hint up for a moment after the count resets, so the dots visibly empty.
+    @Published var putAwayCounterVisible = false
     /// Transform rows are presentation-only and never enter ItemStore or index.json.
     @Published private(set) var transformPlaceholders: [TransformPlaceholder] = []
     @Published private(set) var transformResultDetails: [UUID: String] = [:]

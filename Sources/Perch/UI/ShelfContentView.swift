@@ -756,16 +756,48 @@ struct ShelfContentView: View {
             .frame(maxWidth: .infinity)
             .frame(height: RowMetrics.emptyTileHeight)
             .overlay {
-                if interaction.showsPutAwayTip {
-                    Text("Triple-click\nto put away")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .fixedSize()
-                        .transition(.opacity)
+                if interaction.showsPutAwayTip || interaction.putAwayCounterVisible {
+                    PutAwayHint(clicks: interaction.putAwayClicks)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
+    }
+}
+
+/// "Triple-click to put away" on an empty shelf: three dots that fill with each click
+/// while the caption counts down what's left.
+private struct PutAwayHint: View {
+    let clicks: Int
+
+    private var caption: String {
+        switch clicks {
+        case 1: return "2 more clicks\nto put away"
+        case 2: return "1 more click\nto put away"
+        case 3...: return "Putting away"
+        default: return "Triple-click\nto put away"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(index < clicks ? Color.accentColor : Color.primary.opacity(0.22))
+                        .frame(width: 6, height: 6)
+                        .scaleEffect(index < clicks ? 1.25 : 1)
+                }
+            }
+            Text(caption)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize()
+                .contentTransition(.numericText(countsDown: true))
+        }
+        .animation(.spring(response: 0.28, dampingFraction: 0.6), value: clicks)
+        .allowsHitTesting(false)
     }
 }
 

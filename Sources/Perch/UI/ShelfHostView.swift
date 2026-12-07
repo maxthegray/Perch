@@ -533,6 +533,9 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
             putAwayTipTask?.cancel()
             putAwayTipTask = nil
             setPutAwayTipShown(false)
+            putAwayClickReset?.cancel()
+            interaction.putAwayClicks = 0
+            interaction.putAwayCounterVisible = false
             return
         }
         guard putAwayTipTask == nil, !interaction.showsPutAwayTip else { return }
@@ -545,6 +548,34 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
                   self.window?.occlusionState.contains(.visible) == true
             else { return }
             self.setPutAwayTipShown(true)
+        }
+    }
+
+    private var putAwayClickReset: Task<Void, Never>?
+
+    /// The first and second clicks of a triple-click. On an empty shelf the hint counts
+    /// them down; on a full one a click is usually just a click, so only the card bounces.
+    private func countPutAwayClick(_ count: Int) {
+        count == 1 ? onFirstClick?() : onSecondClick?()
+        guard store.items.isEmpty else { return }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.7)) {
+            interaction.putAwayCounterVisible = true
+            interaction.putAwayClicks = count
+        }
+        // macOS forgets the click count after the double-click interval, so the dots
+        // empty then too: a slow next click starts over at one, and the hint shows it.
+        putAwayClickReset?.cancel()
+        putAwayClickReset = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+            guard let self, !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                self.interaction.putAwayClicks = 0
+            }
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                self.interaction.putAwayCounterVisible = false
+            }
         }
     }
 
@@ -691,7 +722,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
                 return
             }
             if event.clickCount == 2 {
-                onSecondClick?()
+                countPutAwayClick(2)
             }
         } else if event.clickCount == 2, quickLookOnPress(at: point, event: event) {
             return
@@ -841,7 +872,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
            !shelfDragActive, deferredContextClick == nil {
             let point = convert(event.locationInWindow, from: nil)
             if hypot(point.x - pressPoint.x, point.y - pressPoint.y) < 4 {
-                onFirstClick?()
+                countPutAwayClick(1)
             }
         }
         if event.clickCount == 2, let item = dragItem,
@@ -1261,9 +1292,9 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         if event.clickCount >= 3 {
             handleTripleClick()
         } else if event.clickCount == 2 {
-            onSecondClick?()
+            countPutAwayClick(2)
         } else {
-            onFirstClick?()
+            countPutAwayClick(1)
         }
     }
 
@@ -1294,6 +1325,11 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
 
     /// The double-click that preceded it may have opened Quick Look; that goes too.
     private func handleTripleClick() {
+        putAwayClickReset?.cancel()
+        if store.items.isEmpty {
+            interaction.putAwayCounterVisible = true
+            interaction.putAwayClicks = 3
+        }
         pendingQuickLook?.cancel()
         pendingQuickLook = nil
         quickLook.close()
