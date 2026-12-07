@@ -2,6 +2,16 @@
   "comment": "The one source of truth for what changed in each release. Scripts/release.sh turns the matching entry into the appcast description Sparkle links to before installing, and into the GitHub release body. Newest first. A release with no entry here is refused by release.sh. By default an entry opens no window on launch, since a fix does not earn an interruption. Add \"showsWhatsNew\": true for a release notable enough to announce itself. The welcome window is only ever shown automatically to new installs.",
   "versions": [
     {
+      "version": "1.12.5",
+      "highlights": [
+        {
+          "symbol": "cursorarrow.rays",
+          "title": "The edge opens the shelf again",
+          "detail": "Touching the screen edge brings the shelf out again for everyone. If you'd rather it only open when you drag something or hold Control, turn it off in Behavior settings."
+        }
+      ]
+    },
+    {
       "version": "1.12.4",
       "highlights": [
         {

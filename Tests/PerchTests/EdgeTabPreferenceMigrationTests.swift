@@ -46,6 +46,18 @@ final class EdgeTabPreferenceMigrationTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: PerchSettings.tripleClickToHide))
     }
 
+    func testMigrationTurnsEdgeHoverOnOnceThenRespectsTheUser() {
+        let defaults = isolatedDefaults()
+        defaults.set(false, forKey: PerchSettings.revealOnHover)
+
+        EdgeTabPreferenceMigration.run(defaults: defaults)
+        XCTAssertTrue(defaults.bool(forKey: PerchSettings.revealOnHover))
+
+        defaults.set(false, forKey: PerchSettings.revealOnHover)
+        EdgeTabPreferenceMigration.run(defaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: PerchSettings.revealOnHover))
+    }
+
     private func isolatedDefaults(
         function: String = #function
     ) -> UserDefaults {

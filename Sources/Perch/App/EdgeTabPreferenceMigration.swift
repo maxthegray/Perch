@@ -21,5 +21,9 @@ enum EdgeTabPreferenceMigration {
             defaults.set(false, forKey: PerchSettings.peekOnHover)
             defaults.set(true, forKey: PerchSettings.peekOffByDefaultMigrationCompleted)
         }
+        if !defaults.bool(forKey: PerchSettings.revealOnHoverOnMigrationCompleted) {
+            defaults.set(true, forKey: PerchSettings.revealOnHover)
+            defaults.set(true, forKey: PerchSettings.revealOnHoverOnMigrationCompleted)
+        }
     }
 }

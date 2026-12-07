@@ -192,7 +192,7 @@ struct WelcomeView: View {
                 RevealOption(
                     symbol: "hand.draw",
                     title: "When I need it",
-                    detail: "Drag something, hold ⌃ Control, or rest at the edge",
+                    detail: "Touching the edge does nothing. Drag something, hold ⌃ Control, or rest there",
                     isSelected: !choices.revealOnHover,
                     select: { choices.revealOnHover = false }
                 )

@@ -122,6 +122,9 @@ enum PerchSettings {
         "Perch.TripleClickOnByDefaultMigrationCompleted"
     /// One-time migration shipped when the hover peek became opt-in.
     static let peekOffByDefaultMigrationCompleted = "Perch.PeekOffByDefaultMigrationCompleted"
+    /// One-time migration turning edge hover back on for everyone, since people who had
+    /// picked "When I need it" thought the shelf was broken.
+    static let revealOnHoverOnMigrationCompleted = "Perch.RevealOnHoverOnMigrationCompleted"
     /// The menu bar icon: training wheels for summoning the shelf. Defaults on.
     static let showsMenuBarIcon = "Perch.ShowsMenuBarIcon"
     /// The newest version the updater has found, kept after the user declines it so the
