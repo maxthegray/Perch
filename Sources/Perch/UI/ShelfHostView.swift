@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SmartPerchCore
 import SwiftUI
 
@@ -16,7 +17,7 @@ private final class ShelfTransformActionBox: NSObject {
 ///  - interactive controls (delete / clear-all — T12),
 /// because a `.nonactivatingPanel` that never becomes key does not reliably deliver
 /// SwiftUI gestures/controls. SwiftUI gestures are off the critical path.
-final class ShelfHostView: NSView, NSMenuDelegate {
+final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     private let store: ItemStore
     private let themeStore: ThemeStore
     private let ledger: ProvenanceLedger
@@ -53,6 +54,17 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     /// controller checks this so an empty shelf doesn't retract out from under the menu
     /// when the pointer moves into a submenu outside the card.
     private(set) var isContextMenuOpen = false
+    /// The inline rename field over a row's title, while it is open.
+    private var renameField: NSTextField?
+    private var renamingItem: StoredItem?
+    /// Perch is a background app; it takes focus only for typing and hands it back.
+    private var appActiveBeforeRename: NSRunningApplication?
+    private var renameResignObserver: NSObjectProtocol?
+    /// Called with the row and the field's text when a rename is committed.
+    var onRenameItem: ((StoredItem, String) -> Void)?
+
+    /// A context menu or a rename in progress keeps the shelf out.
+    var holdsShelfOpen: Bool { isContextMenuOpen || renameField != nil }
     /// Set on mouse-down over a row's delete button; suppresses drag and, if the mouse
     /// is released still over the button, deletes the item.
     private var pendingDeleteItem: StoredItem?
@@ -66,6 +78,8 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     /// reorder (pointer stays inside) or a vend-out (pointer leaves the shelf).
     private var dragItem: StoredItem?
     private var dragStartPoint: NSPoint = .zero
+    /// Where the current press went down, to tell a click from a drag.
+    private var pressPoint: NSPoint = .zero
     /// A normal press on an already-selected row keeps the batch intact until we know
     /// whether this is a drag. If it remains a click, mouse-up restores the usual
     /// normal-click behavior by collapsing the selection to that row.
@@ -159,7 +173,8 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     var onReportProblem: (() -> Void)?
     /// Triple-click anywhere on the card: put the shelf away.
     var onTripleClick: (() -> Void)?
-    /// The second click of what may become a triple-click.
+    /// The first and second clicks of what may become a triple-click.
+    var onFirstClick: (() -> Void)?
     var onSecondClick: (() -> Void)?
     /// An item was dragged out and landed somewhere outside Perch. Returns whether the
     /// shelf is about to hide in response.
@@ -313,6 +328,9 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         // `point` arrives in the superview's (unflipped) coordinates and this view is
         // flipped, so every row measurement has to run on the converted point.
         let local = superview.map { convert(point, from: $0) } ?? point
+        if let renameField, renameField.frame.contains(local) {
+            return renameField.hitTest(local) ?? renameField
+        }
         return ShelfHitTestPolicy.claimsEvent(hitTestTargets(at: local)) ? self : nil
     }
 
@@ -377,6 +395,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     /// Only when the content actually overflows: scrolling a fitting list would just
     /// rubber-band and can leave a stuck offset.
     override func scrollWheel(with event: NSEvent) {
+        finishRename(commit: true)
         guard !forwardingScroll,
               let scrollView = enclosedScrollView(),
               let document = scrollView.documentView,
@@ -480,6 +499,62 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         }
     }
 
+    // MARK: Put-away tip
+
+    private var visibilityObserver: NSObjectProtocol?
+    private var putAwayTipTask: Task<Void, Never>?
+    private var itemsObserver: AnyCancellable?
+
+    /// An empty shelf that has been out for a few seconds says how to put it away.
+    private func observeShelfVisibility() {
+        if let visibilityObserver {
+            NotificationCenter.default.removeObserver(visibilityObserver)
+        }
+        visibilityObserver = nil
+        guard let window else { return }
+        itemsObserver = store.$items
+            .map(\.isEmpty)
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.shelfVisibilityChanged() }
+            }
+        visibilityObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.shelfVisibilityChanged() }
+        }
+    }
+
+    private func shelfVisibilityChanged() {
+        guard let window, window.occlusionState.contains(.visible), store.items.isEmpty else {
+            putAwayTipTask?.cancel()
+            putAwayTipTask = nil
+            setPutAwayTipShown(false)
+            return
+        }
+        guard putAwayTipTask == nil, !interaction.showsPutAwayTip else { return }
+        putAwayTipTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, !Task.isCancelled else { return }
+            self.putAwayTipTask = nil
+            guard self.tripleClickHides, self.store.items.isEmpty,
+                  !self.interaction.isDropTarget, !self.vendStarted,
+                  self.window?.occlusionState.contains(.visible) == true
+            else { return }
+            self.setPutAwayTipShown(true)
+        }
+    }
+
+    private func setPutAwayTipShown(_ shown: Bool) {
+        guard interaction.showsPutAwayTip != shown else { return }
+        withAnimation(.easeOut(duration: shown ? 0.25 : 0.15)) {
+            interaction.showsPutAwayTip = shown
+        }
+    }
+
     // MARK: Hover rest
 
     private var hoverRest: Task<Void, Never>?
@@ -535,6 +610,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        observeShelfVisibility()
         if window == nil {
             modifierHintWatch?.cancel()
             modifierHintWatch = nil
@@ -603,7 +679,9 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     // MARK: - Delete button + row drag
 
     override func mouseDown(with event: NSEvent) {
+        finishRename(commit: true)
         let point = convert(event.locationInWindow, from: nil)
+        pressPoint = point
         resetDragState()
         endHoverRest()
         guard !isContextMenuOpen else { return }
@@ -759,6 +837,13 @@ final class ShelfHostView: NSView, NSMenuDelegate {
 
     override func mouseUp(with event: NSEvent) {
         guard hasActiveLeftPress else { return }
+        if tripleClickHides, event.clickCount == 1, !reorderActive, !vendStarted,
+           !shelfDragActive, deferredContextClick == nil {
+            let point = convert(event.locationInWindow, from: nil)
+            if hypot(point.x - pressPoint.x, point.y - pressPoint.y) < 4 {
+                onFirstClick?()
+            }
+        }
         if event.clickCount == 2, let item = dragItem,
            !reorderActive, !vendStarted, !shelfDragArmed, pendingCommandSelectionItem == nil {
             let targets = actionItems(for: item).filter(quickLook.canPreview)
@@ -1177,6 +1262,8 @@ final class ShelfHostView: NSView, NSMenuDelegate {
             handleTripleClick()
         } else if event.clickCount == 2 {
             onSecondClick?()
+        } else {
+            onFirstClick?()
         }
     }
 
@@ -1202,7 +1289,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     }
 
     private var tripleClickHides: Bool {
-        PerchSettings.labsFlag(PerchSettings.tripleClickToHide)
+        PerchSettings.flag(PerchSettings.tripleClickToHide, default: true)
     }
 
     /// The double-click that preceded it may have opened Quick Look; that goes too.
@@ -1614,6 +1701,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     /// Grow/shrink the empty drop target while a drag is in flight.
     func setDropTarget(_ active: Bool) {
         interaction.isDropTarget = active
+        if active { setPutAwayTipShown(false) }
     }
 
     /// Show/hide the accent drop-target outline — true only while a drag is actually over
@@ -1632,6 +1720,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     /// Clear any hover highlight / armed delete / in-flight reorder (called when the
     /// shelf hides so stale state doesn't carry into the next reveal).
     func resetInteraction() {
+        finishRename(commit: true)
         interaction.hoveredItemID = nil
         interaction.hoveredArrivalID = nil
         interaction.isGrabberHovered = false
@@ -1661,6 +1750,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     }
 
     private func contextMenu(for event: NSEvent) -> NSMenu? {
+        finishRename(commit: true)
         let point = convert(event.locationInWindow, from: nil)
         menuPoint = point
         onCardInteraction?()
@@ -1751,6 +1841,15 @@ final class ShelfHostView: NSView, NSMenuDelegate {
                 )
                 shareItem.target = self
                 menu.addItem(shareItem)
+            }
+            if targets.count == 1, canRenameInline(item) {
+                let rename = NSMenuItem(
+                    title: "Rename",
+                    action: #selector(renameMenuAction(_:)),
+                    keyEquivalent: ""
+                )
+                rename.target = self
+                menu.addItem(rename)
             }
             addTransformMenu(to: menu, for: targets)
             if menu.items.last?.isSeparatorItem == false {
@@ -1983,6 +2082,142 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         }
     }
 
+    // MARK: Inline rename
+
+    private func canRenameInline(_ item: StoredItem) -> Bool {
+        themeStore.showsLabels && !usesStackedRows && ShelfRenamePolicy.canRename(item.metadata)
+    }
+
+    private var renameFont: NSFont {
+        let theme = themeStore.theme
+        return .systemFont(ofSize: theme.titleSize, weight: NSFont.Weight(theme.titleWeight))
+    }
+
+    /// Over the row's title line, mirroring ItemRowView's layout.
+    private func renameFieldFrame(for item: StoredItem) -> NSRect? {
+        guard let row = rowFrame(of: item) else { return nil }
+        let theme = themeStore.theme
+        let font = renameFont
+        let titleLine = ceil(font.ascender - font.descender + font.leading)
+        var stackHeight = titleLine
+        if theme.showsSubtitle {
+            let subtitle = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+            stackHeight += 2 + ceil(subtitle.ascender - subtitle.descender + subtitle.leading)
+        }
+        let padding = RowMetrics.labeledRowHorizontalPadding
+        let x = row.minX + padding + theme.iconSize + RowMetrics.labeledRowSpacing - 3
+        let titleMidY = row.midY - stackHeight / 2 + titleLine / 2
+        let height = titleLine + 4
+        return NSRect(
+            x: x,
+            y: titleMidY - height / 2,
+            width: max(80, row.maxX - padding + 3 - x),
+            height: height
+        )
+    }
+
+    private func beginRename(_ item: StoredItem) {
+        guard renameField == nil,
+              store.items.contains(where: { $0.id == item.id }),
+              canRenameInline(item),
+              let frame = renameFieldFrame(for: item),
+              let panel = window as? ShelfPanel,
+              let original = item.metadata.backingFileNames.first
+        else { return }
+
+        let text = ShelfRenamePolicy.initialText(
+            originalFilename: original,
+            suggestedFilename: smartNames.suggestion(for: item.id)?.suggestedFilename
+        )
+        let field = NSTextField(string: text)
+        field.font = renameFont
+        field.isBezeled = false
+        field.isBordered = false
+        field.drawsBackground = true
+        field.backgroundColor = .textBackgroundColor
+        field.focusRingType = .exterior
+        field.usesSingleLineMode = true
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.lineBreakMode = .byClipping
+        field.frame = frame
+        field.delegate = self
+        addSubview(field)
+
+        renameField = field
+        renamingItem = item
+        interaction.renamingItemID = item.id
+        interaction.clearSelection()
+
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        appActiveBeforeRename = NSApp.isActive || frontmost == .current ? nil : frontmost
+        panel.allowsKeyForEditing = true
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKey()
+        panel.makeFirstResponder(field)
+        field.currentEditor()?.selectedRange = ShelfRenamePolicy.stemRange(of: text)
+        renameResignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.finishRename(commit: true)
+            }
+        }
+        PerchLog.action("started renaming an item")
+    }
+
+    private func finishRename(commit: Bool) {
+        guard let field = renameField, let item = renamingItem else { return }
+        renameField = nil
+        renamingItem = nil
+        if let renameResignObserver {
+            NotificationCenter.default.removeObserver(renameResignObserver)
+        }
+        renameResignObserver = nil
+
+        let text = field.stringValue
+        field.delegate = nil
+        field.abortEditing()
+        field.removeFromSuperview()
+        interaction.renamingItemID = nil
+        (window as? ShelfPanel)?.allowsKeyForEditing = false
+        if commit {
+            onRenameItem?(item, text)
+        }
+        // Clicking into another app ends the rename too; that app keeps the focus.
+        if NSApp.isActive, let previous = appActiveBeforeRename {
+            NSApp.yieldActivation(to: previous)
+            previous.activate()
+        }
+        appActiveBeforeRename = nil
+        onContextMenuClosed?()
+    }
+
+    func control(
+        _ control: NSControl,
+        textView: NSTextView,
+        doCommandBy commandSelector: Selector
+    ) -> Bool {
+        guard control === renameField else { return false }
+        switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)):
+            finishRename(commit: true)
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            finishRename(commit: false)
+            return true
+        default:
+            return false
+        }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard (notification.object as? NSTextField) === renameField else { return }
+        finishRename(commit: true)
+    }
+
     // MARK: NSMenuDelegate
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -2048,6 +2283,15 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         menuTargetItem = nil
     }
 
+    @objc private func renameMenuAction(_ sender: NSMenuItem) {
+        guard let item = menuTargetItem else { return }
+        menuTargetItem = nil
+        // Let menu tracking finish before the panel takes the keyboard.
+        DispatchQueue.main.async { [weak self] in
+            self?.beginRename(item)
+        }
+    }
+
     @objc private func returnMenuAction(_ sender: NSMenuItem) {
         guard let item = menuTargetItem else { return }
         removeWithBounce(actionItems(for: item), returnToOrigin: true)
@@ -2103,4 +2347,20 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         menuTargetArrival = nil
     }
 
+}
+
+private extension NSFont.Weight {
+    init(_ weight: Font.Weight) {
+        switch weight {
+        case .ultraLight: self = .ultraLight
+        case .thin: self = .thin
+        case .light: self = .light
+        case .medium: self = .medium
+        case .semibold: self = .semibold
+        case .bold: self = .bold
+        case .heavy: self = .heavy
+        case .black: self = .black
+        default: self = .regular
+        }
+    }
 }

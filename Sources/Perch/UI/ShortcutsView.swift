@@ -57,7 +57,7 @@ struct CurrentShortcuts: DynamicProperty {
     @AppStorage(PerchSettings.revealOnHover) private var revealOnHover = true
     @AppStorage(PerchSettings.shakeToSummon) private var shakeToSummon = false
     @AppStorage(PerchSettings.shelveOnEdgeTouch) private var shelveOnEdgeTouch = true
-    @AppStorage(PerchSettings.tripleClickToHide) private var tripleClickToHide = false
+    @AppStorage(PerchSettings.tripleClickToHide) private var tripleClickToHide = true
     @AppStorage(PerchSettings.clipboardEnabled) private var clipboardEnabled = true
     /// Read only so a re-recorded shortcut refreshes the list; `KeyCombo.load` decodes it.
     @AppStorage(PerchSettings.clipboardHotKey) private var clipboardHotKeyData: Data?
@@ -72,7 +72,7 @@ struct CurrentShortcuts: DynamicProperty {
             revealOnHover: revealOnHover,
             shakeToSummon: shakeToSummon && LabsAccess.isUnlocked,
             shelvesOnEdgeTouch: shelveOnEdgeTouch,
-            tripleClickHides: tripleClickToHide && LabsAccess.isUnlocked
+            tripleClickHides: tripleClickToHide
         )
     }
 }

@@ -303,38 +303,44 @@ final class ShelfWindowController {
         return Self.shelvingPulseDuration
     }
 
-    /// The second click of a triple-click: one more puts the shelf away. A docked card
-    /// leans once toward its edge; a free one, with no edge to lean toward, dips.
-    func warnBeforePuttingAway() {
-        guard let layer = panel.contentView?.layer else { return }
-        let rest = NSValue(caTransform3D: CATransform3DIdentity)
-        let warned: CATransform3D
-        if usesFreeAnimation {
-            let bounds = layer.bounds
-            let dx = bounds.midX - layer.anchorPoint.x * bounds.width
-            let dy = bounds.midY - layer.anchorPoint.y * bounds.height
-            var dip = CATransform3DMakeTranslation(dx, dy, 0)
-            dip = CATransform3DScale(dip, 0.96, 0.96, 1)
-            warned = CATransform3DTranslate(dip, -dx, -dy, 0)
-        } else {
-            warned = translationTowardEdge(by: Self.shelvingPulseDistance, in: layer)
-        }
-        let warning = CAKeyframeAnimation(keyPath: "transform")
-        warning.values = [rest, NSValue(caTransform3D: warned), rest]
-        warning.keyTimes = [0, 0.4, 1]
-        warning.timingFunctions = [
-            CAMediaTimingFunction(name: .easeOut),
-            CAMediaTimingFunction(name: .easeInEaseOut)
-        ]
-        warning.duration = 0.26
-        layer.add(warning, forKey: Self.tuckWarningKey)
+    /// One click toward a triple-click pop: the card bounces, deeper on the second click.
+    func pressTowardPutAway(clickCount: Int) {
+        guard panel.isVisible, phase != .hiding, let layer = panel.contentView?.layer else { return }
+        let depth = Self.scale(
+            clickCount >= 2 ? Self.secondPressScale : Self.firstPressScale,
+            aboutCenterOf: layer
+        )
+        let down = CABasicAnimation(keyPath: "transform")
+        down.fromValue = NSValue(caTransform3D: layer.presentation()?.transform ?? CATransform3DIdentity)
+        down.toValue = NSValue(caTransform3D: depth)
+        down.duration = Self.pressDownDuration
+        down.timingFunction = CAMediaTimingFunction(name: .easeOut)
+
+        // Critically damped: an overshoot past full size would be clipped by the window.
+        let back = CASpringAnimation(keyPath: "transform")
+        back.fromValue = NSValue(caTransform3D: depth)
+        back.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        back.stiffness = 320
+        back.damping = 2 * sqrt(back.stiffness * back.mass)
+        back.beginTime = Self.pressDownDuration
+        back.duration = back.settlingDuration
+
+        let bounce = CAAnimationGroup()
+        bounce.animations = [down, back]
+        bounce.duration = Self.pressDownDuration + back.settlingDuration
+        layer.add(bounce, forKey: Self.tuckWarningKey)
     }
 
     func cancelShelvingPulse() {
         panel.contentView?.layer?.removeAnimation(forKey: Self.shelvingPulseKey)
     }
 
-    func hide(animated: Bool, slidingToEdge: Bool = false, reason: String? = nil) {
+    func hide(
+        animated: Bool,
+        slidingToEdge: Bool = false,
+        popping: Bool = false,
+        reason: String? = nil
+    ) {
         if panel.isVisible, phase != .hiding {
             let why = reason ?? (slidingToEdge ? "tucked into edge" : nil)
             PerchLog.action("shelf hidden" + (why.map { " (\($0))" } ?? ""))
@@ -348,6 +354,8 @@ final class ShelfWindowController {
         phase = animated ? .hiding : .hidden
         // A faded peek fades out from where it is; the content view is reset once gone.
         isPeeking = false
+        let pressedTransform = panel.contentView?.layer?.presentation()?.transform
+        panel.contentView?.layer?.removeAnimation(forKey: Self.tuckWarningKey)
         guard animated, let layer = panel.contentView?.layer else {
             panel.orderOut(nil)
             panel.alphaValue = 1
@@ -356,6 +364,35 @@ final class ShelfWindowController {
         }
 
         let transformKey = Self.transformKey
+        if popping {
+            // Picks up from wherever the presses left the card.
+            let transform = CABasicAnimation(keyPath: "transform")
+            transform.fromValue = NSValue(caTransform3D: pressedTransform ?? CATransform3DIdentity)
+            transform.toValue = NSValue(caTransform3D: Self.scale(Self.popEndScale, aboutCenterOf: layer))
+            let opacity = CABasicAnimation(keyPath: "opacity")
+            opacity.fromValue = 1
+            opacity.toValue = 0
+            let pop = CAAnimationGroup()
+            pop.animations = [transform, opacity]
+            pop.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            pop.duration = Self.popDuration
+            pop.fillMode = .forwards
+            pop.isRemovedOnCompletion = false
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, generation == self.visibilityGeneration else { return }
+                    self.panel.orderOut(nil)
+                    self.panel.alphaValue = 1
+                    self.syncPeekOpacity()
+                    self.phase = .hidden
+                    self.panel.contentView?.layer?.removeAnimation(forKey: transformKey)
+                }
+            }
+            layer.add(pop, forKey: transformKey)
+            CATransaction.commit()
+            return
+        }
         if slidingToEdge && !usesFreeAnimation {
             let transform = CABasicAnimation(keyPath: "transform")
             transform.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
@@ -453,6 +490,23 @@ final class ShelfWindowController {
             NSLog("Perch healed contentView shear: \(NSStringFromRect(contentView.frame)) -> \(NSStringFromRect(expected))")
             contentView.frame = expected
         }
+    }
+
+    // The card fills its window, so it never grows past 1: anything larger is clipped
+    // square at the window's edges.
+    private static let firstPressScale: CGFloat = 0.95
+    private static let secondPressScale: CGFloat = 0.90
+    private static let popEndScale: CGFloat = 0.5
+    private static let popDuration: CFTimeInterval = 0.18
+    private static let pressDownDuration: CFTimeInterval = 0.07
+
+    private static func scale(_ factor: CGFloat, aboutCenterOf layer: CALayer) -> CATransform3D {
+        let bounds = layer.bounds
+        let dx = bounds.midX - layer.anchorPoint.x * bounds.width
+        let dy = bounds.midY - layer.anchorPoint.y * bounds.height
+        var t = CATransform3DMakeTranslation(dx, dy, 0)
+        t = CATransform3DScale(t, factor, factor, 1)
+        return CATransform3DTranslate(t, -dx, -dy, 0)
     }
 
     /// A pure scale about the card's center, for the cursor-summon reveal/hide.

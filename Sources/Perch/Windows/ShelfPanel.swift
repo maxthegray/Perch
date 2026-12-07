@@ -17,7 +17,10 @@ final class ShelfPanel: NSPanel {
         return nil
     }
 
-    override var canBecomeKey: Bool { false }
+    /// Raised only while an inline rename field needs the keyboard.
+    var allowsKeyForEditing = false
+
+    override var canBecomeKey: Bool { allowsKeyForEditing }
 
     private func configurePanel() {
         level = .floating

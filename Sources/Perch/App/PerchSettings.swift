@@ -60,7 +60,7 @@ enum PerchSettings {
     /// Touching another enabled screen edge moves a populated docked shelf there after
     /// a short confirmation dwell. Defaults off.
     static let moveOpenShelfBetweenEdges = "Perch.MoveOpenShelfBetweenEdges"
-    /// Triple-clicking the card puts the shelf away. A Labs feature, off by default.
+    /// Triple-clicking the card puts the shelf away. Defaults on.
     static let tripleClickToHide = "Perch.TripleClickToHide"
 
     // MARK: - Files
@@ -117,6 +117,11 @@ enum PerchSettings {
     /// a stock feature, on by default.
     static let edgeReminderOnByDefaultMigrationCompleted =
         "Perch.EdgeReminderOnByDefaultMigrationCompleted"
+    /// One-time migration shipped when triple-click to hide left Labs, on by default.
+    static let tripleClickOnByDefaultMigrationCompleted =
+        "Perch.TripleClickOnByDefaultMigrationCompleted"
+    /// One-time migration shipped when the hover peek became opt-in.
+    static let peekOffByDefaultMigrationCompleted = "Perch.PeekOffByDefaultMigrationCompleted"
     /// The menu bar icon: training wheels for summoning the shelf. Defaults on.
     static let showsMenuBarIcon = "Perch.ShowsMenuBarIcon"
     /// The newest version the updater has found, kept after the user declines it so the

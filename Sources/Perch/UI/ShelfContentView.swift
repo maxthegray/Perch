@@ -514,7 +514,7 @@ struct ShelfContentView: View {
                 : (isLifted ? 1.035
                     : (interaction.hoveredItemID == item.id ? 1.02 : 1))
         )
-        .opacity(isLifted ? 0.94 : 1)
+        .opacity(interaction.vendingItemIDs.contains(item.id) ? 0 : (isLifted ? 0.94 : 1))
         .frame(maxWidth: .infinity, alignment: .center)
         .animation(.easeOut(duration: 0.14), value: interaction.hoveredItemID == item.id)
         .animation(.easeOut(duration: 0.18), value: thumbnail != nil)
@@ -599,8 +599,11 @@ struct ShelfContentView: View {
             },
             showsCopyHint: hintedCopyIDs.contains(item.id),
             selectionRing: selectionRing(for: item.id),
-            isRangePreviewed: hintedRangeIDs.contains(item.id)
+            isRangePreviewed: hintedRangeIDs.contains(item.id),
+            isRenaming: interaction.renamingItemID == item.id
         )
+        // A row being moved out has left the shelf; its slot holds until the drop resolves.
+        .opacity(interaction.vendingItemIDs.contains(item.id) ? 0 : 1)
         .transition(.asymmetric(
             insertion: .opacity,
             removal: .opacity.combined(with: .scale(scale: 0.8))
@@ -752,6 +755,17 @@ struct ShelfContentView: View {
         Color.clear
             .frame(maxWidth: .infinity)
             .frame(height: RowMetrics.emptyTileHeight)
+            .overlay {
+                if interaction.showsPutAwayTip {
+                    Text("Triple-click\nto put away")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .fixedSize()
+                        .transition(.opacity)
+                }
+            }
     }
 }
 

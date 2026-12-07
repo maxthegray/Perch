@@ -2,24 +2,28 @@ import AppKit
 import XCTest
 @testable import Perch
 
-/// Triple-click (a Labs feature) puts the shelf away from anywhere on the card,
-/// including the inert background of an empty shelf, which the host view declines and
-/// the drop view beneath it receives.
+/// Triple-click puts the shelf away from anywhere on the card, including the inert
+/// background of an empty shelf, which the host view declines and the drop view
+/// beneath it receives.
 @MainActor
 final class ShelfTripleClickTests: XCTestCase {
     func testTripleClickOnAnEmptyShelfPutsItAway() {
-        XCTAssertEqual(tripleClicks(labsUnlocked: true, featureOn: true), 1)
+        XCTAssertEqual(tripleClicks(featureOn: true), 1)
+    }
+
+    func testTripleClickIsOnByDefault() {
+        XCTAssertEqual(tripleClicks(featureOn: nil), 1)
     }
 
     func testTripleClickDoesNothingWhileOff() {
-        XCTAssertEqual(tripleClicks(labsUnlocked: true, featureOn: nil), 0)
+        XCTAssertEqual(tripleClicks(featureOn: false), 0)
     }
 
-    func testTripleClickDoesNothingWhileLabsIsLocked() {
-        XCTAssertEqual(tripleClicks(labsUnlocked: false, featureOn: true), 0)
+    func testTripleClickWorksWithLabsLocked() {
+        XCTAssertEqual(tripleClicks(featureOn: true, labsUnlocked: false), 1)
     }
 
-    private func tripleClicks(labsUnlocked: Bool, featureOn: Bool?) -> Int {
+    private func tripleClicks(featureOn: Bool?, labsUnlocked: Bool = true) -> Int {
         let defaults = UserDefaults.standard
         let keys = [PerchSettings.labsUnlocked, PerchSettings.tripleClickToHide]
         let saved = keys.map { defaults.object(forKey: $0) }

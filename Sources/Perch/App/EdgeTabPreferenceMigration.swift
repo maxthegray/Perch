@@ -11,5 +11,15 @@ enum EdgeTabPreferenceMigration {
             defaults.set(true, forKey: PerchSettings.showsEdgeTab)
             defaults.set(true, forKey: PerchSettings.edgeReminderOnByDefaultMigrationCompleted)
         }
+        // Triple-click to hide was likewise a hidden Labs switch.
+        if !defaults.bool(forKey: PerchSettings.tripleClickOnByDefaultMigrationCompleted) {
+            defaults.set(true, forKey: PerchSettings.tripleClickToHide)
+            defaults.set(true, forKey: PerchSettings.tripleClickOnByDefaultMigrationCompleted)
+        }
+        // The peek shipped on by default; hover now brings the shelf straight in.
+        if !defaults.bool(forKey: PerchSettings.peekOffByDefaultMigrationCompleted) {
+            defaults.set(false, forKey: PerchSettings.peekOnHover)
+            defaults.set(true, forKey: PerchSettings.peekOffByDefaultMigrationCompleted)
+        }
     }
 }

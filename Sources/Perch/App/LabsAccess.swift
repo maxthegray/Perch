@@ -14,7 +14,6 @@ enum LabsAccess {
 
     /// Every Labs switch outside Smart Perch, which has its own removal path.
     static let featureKeys = [
-        PerchSettings.tripleClickToHide,
         PerchSettings.shakeToSummon,
         PerchSettings.moveOpenShelfBetweenEdges,
         PerchSettings.snapBesideDock,

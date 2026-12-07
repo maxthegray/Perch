@@ -92,6 +92,7 @@ struct ItemRowView: View {
     var showsCopyHint = false
     var selectionRing: SelectionRingState?
     var isRangePreviewed = false
+    var isRenaming = false
 
     var body: some View {
         HStack(spacing: showsLabels ? RowMetrics.labeledRowSpacing : 0) {
@@ -105,6 +106,7 @@ struct ItemRowView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .contentTransition(.opacity)
+                        .opacity(isRenaming ? 0 : 1)
 
                     // Keep this line present before and after analysis. Removing it when
                     // the Smart Name arrived made the title jump vertically even when

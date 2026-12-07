@@ -2,6 +2,32 @@
   "comment": "The one source of truth for what changed in each release. Scripts/release.sh turns the matching entry into the appcast description Sparkle links to before installing, and into the GitHub release body. Newest first. A release with no entry here is refused by release.sh. By default an entry opens no window on launch, since a fix does not earn an interruption. Add \"showsWhatsNew\": true for a release notable enough to announce itself. The welcome window is only ever shown automatically to new installs.",
   "versions": [
     {
+      "version": "1.12.3",
+      "showsWhatsNew": true,
+      "highlights": [
+        {
+          "symbol": "pencil",
+          "title": "Rename files on the shelf",
+          "detail": "Right-click a file and choose Rename to change its name right on the shelf. The extension stays the same."
+        },
+        {
+          "symbol": "hand.tap",
+          "title": "Triple-click to put it away",
+          "detail": "Each click presses the shelf in a little deeper, and the third pops it away. An empty shelf reminds you how. Turn it off in Behavior settings."
+        },
+        {
+          "symbol": "trash",
+          "title": "Delete from Perch Clipboard",
+          "detail": "The highlighted clip has a trash button on the right."
+        },
+        {
+          "symbol": "arrow.up.forward.square",
+          "title": "Smoother drags and reveals",
+          "detail": "A file you drag out leaves the shelf right away, and the shelf comes in solid at the edge instead of fading in first."
+        }
+      ]
+    },
+    {
       "version": "1.12.2",
       "highlights": [
         {

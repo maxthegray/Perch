@@ -79,6 +79,10 @@ final class RowInteractionState: ObservableObject {
     /// Items participating in a move-mode system drag. Their source rows remain in place
     /// with lifted styling until the drop resolves, avoiding an empty-card flash.
     @Published var vendingItemIDs: Set<UUID> = []
+    /// The row whose title is covered by the inline rename field.
+    @Published var renamingItemID: UUID?
+    /// "Triple-click to put away", shown on an empty shelf that has been out a while.
+    @Published var showsPutAwayTip = false
     /// Transform rows are presentation-only and never enter ItemStore or index.json.
     @Published private(set) var transformPlaceholders: [TransformPlaceholder] = []
     @Published private(set) var transformResultDetails: [UUID: String] = [:]

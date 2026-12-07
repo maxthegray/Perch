@@ -5,10 +5,11 @@ struct BehaviorSettingsPane: View {
     @ObservedObject var themeStore: ThemeStore
 
     @AppStorage(PerchSettings.revealOnHover) private var revealOnHover = true
-    @AppStorage(PerchSettings.peekOnHover) private var peekOnHover = true
+    @AppStorage(PerchSettings.peekOnHover) private var peekOnHover = false
     @AppStorage(PerchSettings.revealOnDragStart) private var revealOnDragStart = true
     @AppStorage(PerchSettings.shelveOnEdgeTouch) private var shelveOnEdgeTouch = true
     @AppStorage(PerchSettings.keepEmptyShelf) private var keepEmptyShelf = true
+    @AppStorage(PerchSettings.tripleClickToHide) private var tripleClickToHide = true
 
     var body: some View {
         Form {
@@ -37,6 +38,10 @@ struct BehaviorSettingsPane: View {
                 Toggle(isOn: $shelveOnEdgeTouch) {
                     Text("Hold at the edge to tuck away")
                     Text("Touch the edge again to bring it back.")
+                }
+                Toggle(isOn: $tripleClickToHide) {
+                    Text("Triple-click to hide")
+                    Text("Double-click Quick Look waits a moment in case a third click follows.")
                 }
                 Toggle("Keep a floating shelf open when empty", isOn: $keepEmptyShelf)
             }

@@ -54,8 +54,12 @@ final class ClipboardPanelModel: ObservableObject {
     }
 
     func deleteSelected() {
-        guard results.indices.contains(selectedIndex) else { return }
-        onDelete?(results[selectedIndex])
+        delete(at: selectedIndex)
+    }
+
+    func delete(at index: Int) {
+        guard results.indices.contains(index) else { return }
+        onDelete?(results[index])
     }
 
     func icon(for clip: ClipSummary) -> NSImage {
@@ -181,6 +185,7 @@ struct ClipboardPanelView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(selected ? Color.white.opacity(0.8) : Self.faint)
             }
+            deleteButton(at: index, visible: selected, tint: Color.white.opacity(0.85))
         }
         .foregroundStyle(selected ? Color.white : Color.primary)
         .padding(.horizontal, 8)
@@ -284,6 +289,7 @@ struct ClipboardPanelView: View {
             if index < 9 {
                 KeyHint(text: "⌘\(index + 1)", highlighted: selected)
             }
+            deleteButton(at: index, visible: selected, tint: Self.dim)
         }
         .padding(.horizontal, 8)
         .frame(height: 44)
@@ -294,6 +300,23 @@ struct ClipboardPanelView: View {
         .contentShape(Rectangle())
         .onHover { if $0 { model.selectedIndex = index } }
         .onTapGesture { model.choose(at: index) }
+    }
+
+    /// Shown on the highlighted row only; its space is always held so titles never shift.
+    private func deleteButton(at index: Int, visible: Bool, tint: Color) -> some View {
+        Button {
+            model.delete(at: index)
+        } label: {
+            Image(systemName: "trash")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Delete")
+        .opacity(visible ? 1 : 0)
+        .allowsHitTesting(visible)
     }
 
     private func hint(_ key: String, _ label: String) -> some View {

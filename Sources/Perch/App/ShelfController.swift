@@ -83,7 +83,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// Turns a peeking shelf solid once the pointer has rested on it.
     private var peekWatch: Task<Void, Never>?
     private var peekOnHover: Bool {
-        PerchSettings.flag(PerchSettings.peekOnHover, default: true)
+        PerchSettings.flag(PerchSettings.peekOnHover, default: false)
     }
     private var retractTask: Task<Void, Never>?
     private var pointerInRegion = false
@@ -124,7 +124,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         PerchSettings.flag(PerchSettings.revealOnDragStart, default: true)
     }
     /// Whether resting the pointer at an enabled edge reveals the shelf at all.
-    /// User-toggled; defaults on, as a click-through peek (`peekOnHover`).
+    /// User-toggled; defaults on, as a click-through peek (`peekOnHover`) when that is on.
     private var revealOnHover: Bool {
         PerchSettings.flag(PerchSettings.revealOnHover, default: true)
     }
@@ -349,6 +349,10 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             self?.smartPerch.recordSuccessfulRoutes(routes)
         }
 
+        hostView.onRenameItem = { [weak self] item, text in
+            self?.renameItem(item, to: text)
+        }
+
         hostView.onCardInteraction = { [weak self] in
             self?.markRevealUsed()
         }
@@ -521,10 +525,13 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         }
         dropView.onUnclaimedPress = { [weak hostView] event in hostView?.unclaimedPressBegan(event) }
         hostView.onTripleClick = { [weak self] in
-            self?.putShelfAway()
+            self?.putShelfAway(popping: true)
+        }
+        hostView.onFirstClick = { [weak self] in
+            self?.windowController.pressTowardPutAway(clickCount: 1)
         }
         hostView.onSecondClick = { [weak self] in
-            self?.windowController.warnBeforePuttingAway()
+            self?.windowController.pressTowardPutAway(clickCount: 2)
         }
         hostView.onVendLanded = { [weak self] in
             self?.menuBarPinRoundTripCompleted() ?? false
@@ -1095,6 +1102,29 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         )
     }
 
+    private func renameItem(_ item: StoredItem, to text: String) {
+        guard let original = item.metadata.backingFileNames.first,
+              let filename = ShelfRenamePolicy.filename(for: text, original: original)
+        else { return }
+        let acceptedSuggestion = smartPerch.plannedRename(of: item, to: filename)
+        do {
+            let renamed = try store.renameSingleBackingFile(of: item, to: filename)
+            if let acceptedSuggestion {
+                smartPerch.didAcceptRename(
+                    acceptedSuggestion,
+                    acceptedFilename: renamed.metadata.title
+                )
+            } else {
+                smartPerch.dismissFilenameSuggestion(for: item)
+                smartPerch.smartNames.remove(for: item.id)
+            }
+            PerchLog.action("renamed an item")
+        } catch {
+            NSLog("Perch could not rename \(original) to \(filename): \(error)")
+            NSSound.beep()
+        }
+    }
+
     private func dismissArrival(_ ghost: ArrivalGhost) {
         let session = ghost.session
         switch ghost {
@@ -1612,7 +1642,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private var canToggleEdgeShelf: Bool {
         shelvesOnEdgeTouch && usesEdgeDock
             && !dragSessionLive && dragOutDockedFrame == nil
-            && !arrivalPreviewFollowsPointer && !hostView.isContextMenuOpen
+            && !arrivalPreviewFollowsPointer && !hostView.holdsShelfOpen
             && (windowController.isFullyRevealed || shelvedStrip != nil)
     }
 
@@ -1717,7 +1747,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             dragInFlight: dragSessionLive,
             shelfDragInFlight: dragOutDockedFrame != nil,
             arrivalPreviewActive: arrivalPreviewFollowsPointer,
-            contextMenuOpen: hostView.isContextMenuOpen
+            contextMenuOpen: hostView.holdsShelfOpen
         )
     }
 
@@ -2508,7 +2538,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// Tear down the free-floating shelf (✕ pressed, or it emptied out) and return to
     /// edge-docked behavior. Items, if any, stay in the store. Closing also releases
     /// the position lock — the next free shelf starts movable.
-    private func dismissFreeShelf() {
+    private func dismissFreeShelf(popping: Bool = false) {
         dismissingFreeShelf = true
         clearSystemDockAttachment()
         clearDockSnapPreview()
@@ -2522,7 +2552,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         stopRetractWatcher()
         cancelRetract()
         hostView.resetInteraction()
-        windowController.hide(animated: true)
+        windowController.hide(animated: true, popping: popping)
         // The host's free-mode behaviors are reset when the shelf next docks at an edge.
         windowController.usesFreeAnimation = false
         dismissingFreeShelfResetTask?.cancel()
@@ -3315,7 +3345,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         pointerInRegion = false
         // A context menu open over the shelf keeps it alive even as the pointer wanders
         // into submenus outside the card.
-        if hostView.isContextMenuOpen { return }
+        if hostView.holdsShelfOpen { return }
         // An empty card has nothing holding it out, and an unused hover reveal is taken
         // back however much sits on it. `scheduleRetract` re-checks the full policy.
         guard store.items.isEmpty || revealProvenance == .unusedHover else { return }
@@ -3618,7 +3648,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             isFreeFloating: revealMode == .free,
             isEmpty: store.items.isEmpty,
             pointerInKeepAliveRegion: pointerInKeepAliveRegion,
-            contextMenuOpen: hostView.isContextMenuOpen
+            contextMenuOpen: hostView.holdsShelfOpen
         )
     }
 
@@ -3646,7 +3676,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// Triple-click, or the menu bar icon's Hide Shelf. A docked shelf holding things
     /// tucks into its edge exactly as holding the pointer there would, lump and all, so
     /// pushing into the edge brings it back; an empty one just goes.
-    private func putShelfAway() {
+    /// `popping`: a triple-click pops the card in place instead of sliding it away.
+    private func putShelfAway(popping: Bool = false) {
         menuBarPinned = false
         dismissedUnderPointer = true
         guard panel.isVisible else { return }
@@ -3660,7 +3691,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             stopRetractWatcher()
             shelvedStrip = strip
             hostView.resetInteraction()
-            windowController.hide(animated: true, slidingToEdge: true)
+            windowController.hide(animated: true, slidingToEdge: !popping, popping: popping)
             return
         }
         if revealMode == .free {
@@ -3669,14 +3700,14 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             let tuckTarget = !store.items.isEmpty && shelvesOnEdgeTouch
                 ? nearestStrip(to: NSPoint(x: panel.frame.midX, y: panel.frame.midY))
                 : nil
-            dismissFreeShelf()
+            dismissFreeShelf(popping: popping)
             if let tuckTarget {
                 shownEdge = tuckTarget.edge
                 shownScreen = Self.liveScreen(tuckTarget.pinnedScreen)
                 shelvedStrip = tuckTarget
             }
         } else {
-            hideShelf(animated: true, reason: "put away")
+            hideShelf(animated: true, popping: popping, reason: "put away")
         }
     }
 
@@ -3708,12 +3739,12 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         )
     }
 
-    private func hideShelf(animated: Bool, reason: String? = nil) {
+    private func hideShelf(animated: Bool, popping: Bool = false, reason: String? = nil) {
         cancelEdgeTransfer(resetWallExit: true)
         cancelRetract()
         stopRetractWatcher()
         hostView.resetInteraction()
-        windowController.hide(animated: animated, reason: reason)
+        windowController.hide(animated: animated, popping: popping, reason: reason)
     }
 
     /// Wait for every asynchronous part of a stored item before recording it. This
