@@ -2,22 +2,25 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Perch</title>
-    <link>https://github.com/maxthegray/Perch/releases/download/v1.12.2/Perch.zip</link>
+    <link>https://github.com/maxthegray/Perch/releases/download/v1.12.3/Perch.zip</link>
     <description>Auto-update feed for Perch.</description>
     <language>en</language>
     <item>
-      <title>Version 1.12.2</title>
+      <title>Version 1.12.3</title>
       <description><![CDATA[
 <ul>
-  <li><b>New files show right away</b><br>When a new download or screenshot is waiting, touching the edge shows the shelf straight away, with no fade.</li>
+  <li><b>Rename files on the shelf</b><br>Right-click a file and choose Rename to change its name right on the shelf. The extension stays the same.</li>
+  <li><b>Triple-click to put it away</b><br>Each click presses the shelf in a little deeper, and the third pops it away. An empty shelf reminds you how. Turn it off in Behavior settings.</li>
+  <li><b>Delete from Perch Clipboard</b><br>The highlighted clip has a trash button on the right.</li>
+  <li><b>Smoother drags and reveals</b><br>A file you drag out leaves the shelf right away, and the shelf comes in solid at the edge instead of fading in first.</li>
 </ul>
       ]]></description>
       <sparkle:fullReleaseNotesLink>https://github.com/maxthegray/Perch/releases</sparkle:fullReleaseNotesLink>
-      <pubDate>Mon, 30 Nov 2026 17:26:19 +0000</pubDate>
-      <sparkle:version>1120020</sparkle:version>
-      <sparkle:shortVersionString>1.12.2</sparkle:shortVersionString>
+      <pubDate>Mon, 07 Dec 2026 05:15:22 +0000</pubDate>
+      <sparkle:version>1120030</sparkle:version>
+      <sparkle:shortVersionString>1.12.3</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.2/Perch.zip" sparkle:edSignature="9l2pG/R775iwVkjt6/BJELZXS/Fq+Yts4XVqlTuyVfgSpP1g4Y89wIJ9NYeM6QJG8+mJAptOM64QQEcYYThABw==" length="4619512" type="application/octet-stream" />
+      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.3/Perch.zip" sparkle:edSignature="SOluucq+qoKwQMoLWMKaaE8psiYZUO+1RTmZAyiUVXZpY9fj5dTzqdOAYLcNmSnUlDqt9tZXaaHbETPQfh1GCQ==" length="4657547" type="application/octet-stream" />
     </item>
   </channel>
 </rss>
