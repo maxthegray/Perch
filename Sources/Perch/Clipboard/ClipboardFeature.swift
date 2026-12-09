@@ -16,11 +16,11 @@ final class ClipboardFeature {
     private var hotKey: GlobalHotKey?
     private let queue = DispatchQueue(label: "com.maximilianreich.perch.clipboard", qos: .utility)
 
-    init?(databaseURL: URL, pasteboard: NSPasteboard = .general) {
+    init?(databaseURL: URL, limit: Int = ClipStore.defaultLimit, pasteboard: NSPasteboard = .general) {
         self.pasteboard = pasteboard
         watcher = PasteboardWatcher(pasteboard: pasteboard)
         do {
-            store = try ClipStore(databaseURL: databaseURL)
+            store = try ClipStore(databaseURL: databaseURL, limit: limit)
         } catch {
             NSLog("Perch could not open the clipboard history: \(error)")
             return nil
@@ -49,6 +49,11 @@ final class ClipboardFeature {
     func unregisterHotKey() {
         hotKey?.invalidate()
         hotKey = nil
+    }
+
+    func setHistoryLimit(_ limit: Int) throws {
+        try queue.sync { try store.setLimit(limit) }
+        refresh()
     }
 
     func clearHistory() throws {

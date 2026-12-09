@@ -33,7 +33,8 @@ public final class ClipStore: @unchecked Sendable {
     public static let defaultLimit = 200
 
     private let database: DatabaseQueue
-    private let limit: Int
+    /// Only touched inside `database.write`, which serializes it.
+    private var limit: Int
 
     public init(databaseURL: URL, limit: Int = ClipStore.defaultLimit) throws {
         try FileManager.default.createDirectory(
@@ -100,16 +101,28 @@ public final class ClipStore: @unchecked Sendable {
                 )
             }
 
-            try db.execute(
-                sql: """
-                    DELETE FROM clip WHERE id NOT IN (
-                        SELECT id FROM clip ORDER BY lastCopiedAt DESC, id DESC LIMIT ?
-                    )
-                    """,
-                arguments: [limit]
-            )
+            try trim(db)
             return id
         }
+    }
+
+    /// Changes the cap and drops anything older than the new one right away.
+    public func setLimit(_ newLimit: Int) throws {
+        try database.write { db in
+            limit = max(1, newLimit)
+            try trim(db)
+        }
+    }
+
+    private func trim(_ db: Database) throws {
+        try db.execute(
+            sql: """
+                DELETE FROM clip WHERE id NOT IN (
+                    SELECT id FROM clip ORDER BY lastCopiedAt DESC, id DESC LIMIT ?
+                )
+                """,
+            arguments: [limit]
+        )
     }
 
     public func recent() throws -> [ClipSummary] {

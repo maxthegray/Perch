@@ -1,4 +1,5 @@
 import AppKit
+import ClipboardCore
 import SwiftUI
 
 struct ClipboardSettingsSections: View {
@@ -6,6 +7,7 @@ struct ClipboardSettingsSections: View {
     let onShowData: () -> Void
 
     @State private var showsClearConfirmation = false
+    @AppStorage(PerchSettings.clipboardHistoryLimit) private var historyLimit = ClipStore.defaultLimit
     @AppStorage(PerchSettings.clipboardStyle) private var style = ClipboardStyle.defaultStyle
 
     var body: some View {
@@ -22,6 +24,13 @@ struct ClipboardSettingsSections: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .disabled(!clipboard.isEnabled)
+
+                Picker("History size", selection: historyLimitBinding) {
+                    ForEach(ClipboardCoordinator.historyLimits, id: \.self) { limit in
+                        Text("\(limit) clips").tag(limit)
+                    }
+                }
                 .disabled(!clipboard.isEnabled)
 
                 LabeledContent("Shortcut") {
@@ -61,6 +70,13 @@ struct ClipboardSettingsSections: View {
         clipboard.isEnabled
             ? "\(clipboard.hotKey.displayString) to open"
             : "Off"
+    }
+
+    private var historyLimitBinding: Binding<Int> {
+        Binding(
+            get: { historyLimit },
+            set: { historyLimit = $0; clipboard.setHistoryLimit($0) }
+        )
     }
 
     private var enabledBinding: Binding<Bool> {

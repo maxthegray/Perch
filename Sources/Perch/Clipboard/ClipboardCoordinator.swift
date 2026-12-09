@@ -18,6 +18,23 @@ final class ClipboardCoordinator: ObservableObject {
         hotKey = KeyCombo.load()
     }
 
+    static let historyLimits = [10, 25, 50, 100, 200, 500, 1000]
+
+    nonisolated static var storedHistoryLimit: Int {
+        let stored = UserDefaults.standard.integer(forKey: PerchSettings.clipboardHistoryLimit)
+        return stored > 0 ? stored : ClipStore.defaultLimit
+    }
+
+    func setHistoryLimit(_ limit: Int) {
+        UserDefaults.standard.set(limit, forKey: PerchSettings.clipboardHistoryLimit)
+        do {
+            try feature?.setHistoryLimit(limit)
+            errorMessage = nil
+        } catch {
+            errorMessage = "Perch Clipboard’s history could not be trimmed."
+        }
+    }
+
     nonisolated static var isSwitchedOn: Bool {
         PerchSettings.flag(PerchSettings.clipboardEnabled, default: true)
     }
@@ -66,7 +83,7 @@ final class ClipboardCoordinator: ObservableObject {
 
     private func activate() {
         guard feature == nil else { return }
-        guard let feature = ClipboardFeature(databaseURL: databaseURL, pasteboard: pasteboard) else {
+        guard let feature = ClipboardFeature(databaseURL: databaseURL, limit: Self.storedHistoryLimit, pasteboard: pasteboard) else {
             UserDefaults.standard.set(false, forKey: PerchSettings.clipboardEnabled)
             errorMessage = "Perch Clipboard could not open its local database."
             return

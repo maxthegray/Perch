@@ -23,6 +23,17 @@ final class ClipStoreTests: XCTestCase {
         XCTAssertEqual(try store.recent().first?.sourceBundleID, "b")
     }
 
+    func testLoweringTheLimitDropsTheOldestClipsImmediately() throws {
+        let store = try ClipStore(databaseURL: databaseURL, limit: 5)
+        for index in 1...5 {
+            try store.record(capture("clip \(index)"), sourceBundleID: nil, at: date(TimeInterval(index)))
+        }
+
+        try store.setLimit(2)
+
+        XCTAssertEqual(try store.recent().map(\.title), ["clip 5", "clip 4"])
+    }
+
     func testRecopyingMovesTheClipToTheTopWithoutDuplicating() throws {
         let store = try ClipStore(databaseURL: databaseURL)
         let first = try store.record(capture("one"), sourceBundleID: "a", at: date(1))

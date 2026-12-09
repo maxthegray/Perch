@@ -94,6 +94,8 @@ enum PerchSettings {
     /// runs: no polling, no database, no hotkey.
     static let clipboardEnabled = "Perch.ClipboardEnabled"
     static let clipboardHotKey = "Perch.ClipboardHotKey"
+    /// How many clips the history keeps; older ones are dropped. See `ClipboardCoordinator.historyLimits`.
+    static let clipboardHistoryLimit = "Perch.ClipboardHistoryLimit"
     /// Raw value of `ClipboardStyle`, the popup's look.
     static let clipboardStyle = "Perch.ClipboardStyle"
 
