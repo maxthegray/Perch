@@ -192,7 +192,7 @@ final class ThemeStore: ObservableObject {
     private static let edgeTabKey = PerchSettings.showsEdgeTab
     private static let sizePresetKey = PerchSettings.sizePreset
     private static let stacksItemsKey = PerchSettings.stacksItems
-    private static let rotatesBigNotchCardKey = PerchSettings.rotatesBigNotchCard
+    private static let keepsBigNotchCardVerticalKey = PerchSettings.keepsBigNotchCardVertical
     // Legacy, read once to migrate an install off the sliders and then left alone.
     private static let widthScaleKey = PerchSettings.widthScale
     private static let heightFractionKey = PerchSettings.heightFraction
@@ -250,12 +250,12 @@ final class ThemeStore: ObservableObject {
         }
     }
 
-    /// Whether the Tall and Full sizes lie on their side when docked at the notch, so the
-    /// card spreads across the top of the screen instead of hanging down as a pillar.
-    @Published var rotatesBigNotchCard: Bool {
+    /// Opt-out from the notch's default: Tall and Full lie on their side there, spreading
+    /// across the top of the screen. On keeps them hanging down as a vertical pillar.
+    @Published var keepsBigNotchCardVertical: Bool {
         didSet {
-            guard rotatesBigNotchCard != oldValue else { return }
-            UserDefaults.standard.set(rotatesBigNotchCard, forKey: Self.rotatesBigNotchCardKey)
+            guard keepsBigNotchCardVertical != oldValue else { return }
+            UserDefaults.standard.set(keepsBigNotchCardVertical, forKey: Self.keepsBigNotchCardVerticalKey)
         }
     }
 
@@ -289,7 +289,7 @@ final class ThemeStore: ObservableObject {
         showsShadow = UserDefaults.standard.object(forKey: Self.shadowKey) as? Bool ?? false
         showsEdgeTab = UserDefaults.standard.object(forKey: Self.edgeTabKey) as? Bool ?? true
         stacksItems = UserDefaults.standard.bool(forKey: Self.stacksItemsKey)
-        rotatesBigNotchCard = UserDefaults.standard.object(forKey: Self.rotatesBigNotchCardKey) as? Bool ?? true
+        keepsBigNotchCardVertical = UserDefaults.standard.object(forKey: Self.keepsBigNotchCardVerticalKey) as? Bool ?? false
 
         if let raw = UserDefaults.standard.string(forKey: Self.sizePresetKey),
            let stored = ShelfSizePreset(rawValue: raw) {

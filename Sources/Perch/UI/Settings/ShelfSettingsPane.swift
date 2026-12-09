@@ -61,7 +61,7 @@ struct ShelfSettingsPane: View {
             if edgeSettings.isEnabled(.notch),
                themeStore.sizePreset == .tall || themeStore.sizePreset == .full {
                 Section {
-                    Toggle("Big avi rotation", isOn: $themeStore.rotatesBigNotchCard)
+                    Toggle("Big avi rotation", isOn: $themeStore.keepsBigNotchCardVertical)
                 }
             }
         }

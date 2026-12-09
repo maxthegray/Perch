@@ -200,7 +200,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private var itemsCancellable: AnyCancellable?
     private var styleCancellable: AnyCancellable?
     private var sizePresetCancellable: AnyCancellable?
-    private var rotatesBigNotchCardCancellable: AnyCancellable?
+    private var keepsBigNotchCardVerticalCancellable: AnyCancellable?
     private var stacksItemsCancellable: AnyCancellable?
     private var labelsCancellable: AnyCancellable?
     private var smartNamesCancellable: AnyCancellable?
@@ -734,7 +734,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                 self?.resizeToFitVisible()
             }
 
-        rotatesBigNotchCardCancellable = themeStore.$rotatesBigNotchCard
+        keepsBigNotchCardVerticalCancellable = themeStore.$keepsBigNotchCardVertical
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -2822,7 +2822,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private func panelFrame(for screen: NSScreen, edge: ShelfEdge) -> NSRect {
         let width = cardWidth(for: edge)
         let height = usesSquareStack ? width : flooredContentHeight(on: screen, edge: edge)
-        if edge == .notch, themeStore.rotatesBigNotchCard, themeStore.heightFraction >= 0.4 {
+        if edge == .notch, !themeStore.keepsBigNotchCardVertical, themeStore.heightFraction >= 0.4 {
             return Self.panelFrame(
                 for: screen,
                 edge: edge,

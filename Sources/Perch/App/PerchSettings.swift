@@ -26,7 +26,7 @@ enum PerchSettings {
     static let showsShadow = "Perch.ShowsShadow"
     static let sizePreset = "Perch.SizePreset"
     static let stacksItems = "Perch.StacksItems"
-    static let rotatesBigNotchCard = "Perch.RotatesBigNotchCard"
+    static let keepsBigNotchCardVertical = "Perch.KeepsBigNotchCardVertical"
     /// Retired in favour of `sizePreset`. The two slider values are read once to place an
     /// upgrading install on the nearest preset, then never written again — left on disk so
     /// a downgrade still finds the size the user had.
