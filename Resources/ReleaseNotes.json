@@ -8,6 +8,11 @@
           "symbol": "cursorarrow.rays",
           "title": "The edge opens the shelf again",
           "detail": "Touching the screen edge brings the shelf out again for everyone. If you'd rather it only open when you drag something or hold Control, turn it off in Behavior settings."
+        },
+        {
+          "symbol": "rotate.right",
+          "title": "Big shelves lie flat at the notch",
+          "detail": "With the Notch edge on, the Tall and Full sizes now spread across the top of the screen instead of hanging down like a pillar. Turn it off with Big avi rotation in Shelf settings."
         }
       ]
     },

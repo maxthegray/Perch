@@ -200,6 +200,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private var itemsCancellable: AnyCancellable?
     private var styleCancellable: AnyCancellable?
     private var sizePresetCancellable: AnyCancellable?
+    private var rotatesBigNotchCardCancellable: AnyCancellable?
     private var stacksItemsCancellable: AnyCancellable?
     private var labelsCancellable: AnyCancellable?
     private var smartNamesCancellable: AnyCancellable?
@@ -730,6 +731,13 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                 // Drop the old measurement so the matching estimate drives the resize
                 // until SwiftUI reports the new layout.
                 self?.measuredContentHeight = nil
+                self?.resizeToFitVisible()
+            }
+
+        rotatesBigNotchCardCancellable = themeStore.$rotatesBigNotchCard
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
                 self?.resizeToFitVisible()
             }
 
@@ -2813,10 +2821,20 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// SwiftUI height; falls back to a per-item estimate before the first measurement.
     private func panelFrame(for screen: NSScreen, edge: ShelfEdge) -> NSRect {
         let width = cardWidth(for: edge)
+        let height = usesSquareStack ? width : flooredContentHeight(on: screen, edge: edge)
+        if edge == .notch, themeStore.rotatesBigNotchCard, themeStore.heightFraction >= 0.4 {
+            return Self.panelFrame(
+                for: screen,
+                edge: edge,
+                contentHeight: width,
+                width: height,
+                centerY: nil
+            )
+        }
         return Self.panelFrame(
             for: screen,
             edge: edge,
-            contentHeight: usesSquareStack ? width : flooredContentHeight(on: screen, edge: edge),
+            contentHeight: height,
             width: width,
             centerY: nil
         )
