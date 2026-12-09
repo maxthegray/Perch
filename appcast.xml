@@ -2,23 +2,23 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Perch</title>
-    <link>https://github.com/maxthegray/Perch/releases/download/v1.12.5/Perch.zip</link>
+    <link>https://github.com/maxthegray/Perch/releases/download/v1.12.6/Perch.zip</link>
     <description>Auto-update feed for Perch.</description>
     <language>en</language>
     <item>
-      <title>Version 1.12.5</title>
+      <title>Version 1.12.6</title>
       <description><![CDATA[
 <ul>
-  <li><b>The edge opens the shelf again</b><br>Touching the screen edge brings the shelf out again for everyone. If you'd rather it only open when you drag something or hold Control, turn it off in Behavior settings.</li>
-  <li><b>Big shelves lie flat at the notch</b><br>With the Notch edge on, the Tall and Full sizes now spread across the top of the screen instead of hanging down like a pillar. Turn it off with Big avi rotation in Shelf settings.</li>
+  <li><b>Choose how much clipboard history to keep</b><br>Pick 10 to 1000 clips under Clipboard settings. Lowering it removes the oldest clips right away.</li>
+  <li><b>Big shelves lie flat at the notch by default</b><br>With the Notch edge on, Tall and Full now spread across the top of the screen. If you prefer the vertical shape, turn on Big avi rotation in Shelf settings.</li>
 </ul>
       ]]></description>
       <sparkle:fullReleaseNotesLink>https://github.com/maxthegray/Perch/releases</sparkle:fullReleaseNotesLink>
-      <pubDate>Wed, 09 Dec 2026 13:41:23 +0000</pubDate>
-      <sparkle:version>1120050</sparkle:version>
-      <sparkle:shortVersionString>1.12.5</sparkle:shortVersionString>
+      <pubDate>Wed, 09 Dec 2026 13:57:42 +0000</pubDate>
+      <sparkle:version>1120060</sparkle:version>
+      <sparkle:shortVersionString>1.12.6</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.5/Perch.zip" sparkle:edSignature="+GQss/j5nWfh1/JqQcJDBEZ8xI1dBYIjegaNgCnenblOQ2oLN97qWAZNHEDKTmHsiwSvdR3LWL1M4fipS5LoAg==" length="4665834" type="application/octet-stream" />
+      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.6/Perch.zip" sparkle:edSignature="lcpQMl1YmJwE3SEUxD40cSGkdPNxAYMEd+5pUZE1+9ILto0qBt/oDsc5odyPH0B6Yp0RmgLmnpEA5N90G0suDQ==" length="4668050" type="application/octet-stream" />
     </item>
   </channel>
 </rss>
