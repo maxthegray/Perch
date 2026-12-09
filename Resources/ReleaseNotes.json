@@ -2,6 +2,21 @@
   "comment": "The one source of truth for what changed in each release. Scripts/release.sh turns the matching entry into the appcast description Sparkle links to before installing, and into the GitHub release body. Newest first. A release with no entry here is refused by release.sh. By default an entry opens no window on launch, since a fix does not earn an interruption. Add \"showsWhatsNew\": true for a release notable enough to announce itself. The welcome window is only ever shown automatically to new installs.",
   "versions": [
     {
+      "version": "1.12.6",
+      "highlights": [
+        {
+          "symbol": "list.number",
+          "title": "Choose how much clipboard history to keep",
+          "detail": "Pick 10 to 1000 clips under Clipboard settings. Lowering it removes the oldest clips right away."
+        },
+        {
+          "symbol": "rotate.right",
+          "title": "Big shelves lie flat at the notch by default",
+          "detail": "With the Notch edge on, Tall and Full now spread across the top of the screen. If you prefer the vertical shape, turn on Big avi rotation in Shelf settings."
+        }
+      ]
+    },
+    {
       "version": "1.12.5",
       "highlights": [
         {
