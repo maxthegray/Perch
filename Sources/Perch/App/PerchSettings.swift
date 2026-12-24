@@ -69,6 +69,8 @@ enum PerchSettings {
     /// When true, dragging an item out leaves the original on the shelf (copy); otherwise
     /// it is removed once it lands somewhere (move — the default).
     static let vendCopies = "Perch.VendCopies"
+    /// Off by default: a file dropped on the shelf is moved in. On, Perch copies it and leaves the original.
+    static let copyDroppedFiles = "Perch.CopyDroppedFiles"
     /// Offer recently arrived files from Downloads or the Desktop as ghost rows.
     static let offerRecentArrivals = "Perch.OfferRecentArrivals"
     /// Keep concrete files at their source and persist a bookmark to them instead of

@@ -22,6 +22,7 @@ struct PasteboardSnapshotter {
         into store: ItemStore,
         insertionIndex: Int? = nil,
         referencesDroppedFiles: Bool? = nil,
+        copiesDroppedFiles: Bool? = nil,
         insertsIntoStore: Bool = true
     ) throws -> [PasteboardSnapshotResult] {
         let pasteboardItems = pasteboard.pasteboardItems ?? []
@@ -65,7 +66,8 @@ struct PasteboardSnapshotter {
                     group,
                     id: directory.id,
                     directoryURL: directory.url,
-                    referencesDroppedFiles: referencesDroppedFiles
+                    referencesDroppedFiles: referencesDroppedFiles,
+                    copiesDroppedFiles: copiesDroppedFiles
                 )
                 results.append(PasteboardSnapshotResult(
                     item: item,
@@ -111,6 +113,7 @@ struct PasteboardSnapshotter {
             into: store,
             insertionIndex: insertionIndex,
             referencesDroppedFiles: false,
+            copiesDroppedFiles: false,
             insertsIntoStore: insertsIntoStore
         )
         guard let item = results.first?.item else {
@@ -157,7 +160,8 @@ struct PasteboardSnapshotter {
         _ capturedItems: [CapturedItem],
         id: UUID,
         directoryURL: URL,
-        referencesDroppedFiles referenceOverride: Bool?
+        referencesDroppedFiles referenceOverride: Bool?,
+        copiesDroppedFiles copyOverride: Bool?
     ) throws -> (item: StoredItem, pendingCopies: [(source: URL, destination: URL)]) {
         let fileManager = FileManager.default
         let repsDir = directoryURL.appendingPathComponent("reps", isDirectory: true)
@@ -172,6 +176,8 @@ struct PasteboardSnapshotter {
         var reservedBackingFileNames = Set<String>()
         let referencesDroppedFiles = referenceOverride
             ?? PerchSettings.labsFlag(PerchSettings.referenceDroppedFiles)
+        let copiesDroppedFiles = copyOverride
+            ?? PerchSettings.flag(PerchSettings.copyDroppedFiles, default: false)
 
         for capturedItem in capturedItems {
             if stringTitle == nil { stringTitle = capturedItem.stringTitle }
@@ -216,6 +222,9 @@ struct PasteboardSnapshotter {
 
                     if referencesDroppedFiles {
                         referencedFiles[backingFileName] = ReferencedFile(url: sourceURL)
+                    } else if copiesDroppedFiles {
+                        // Deferred off the main thread, same as the move fallback below.
+                        pendingCopies.append((source: sourceURL, destination: destinationURL))
                     } else {
                         // Take ownership: MOVE the original into the shelf so it leaves
                         // its source. Fall back to copy if the move isn't permitted

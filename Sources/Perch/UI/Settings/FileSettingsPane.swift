@@ -6,6 +6,8 @@ struct FileSettingsPane: View {
     private var offerRecentArrivals = true
     @AppStorage(PerchSettings.transformOutputMode)
     private var transformOutputMode = ShelfTransformOutputMode.duplicate
+    @AppStorage(PerchSettings.copyDroppedFiles)
+    private var copyDroppedFiles = false
     @AppStorage(PerchSettings.vendCopies)
     private var vendCopies = false
 
@@ -15,6 +17,10 @@ struct FileSettingsPane: View {
                 Toggle(isOn: $offerRecentArrivals) {
                     Text("Show recent arrivals")
                     Text("Offer new files from Downloads, the Desktop and your screenshots.")
+                }
+                Toggle(isOn: $copyDroppedFiles) {
+                    Text("Copy files into Perch instead of moving them")
+                    Text("The original stays where it was.")
                 }
                 Toggle(isOn: replacesOriginalBinding) {
                     Text("Replace the original after transforming")
