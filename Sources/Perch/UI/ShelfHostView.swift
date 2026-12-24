@@ -62,6 +62,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     private var renameResignObserver: NSObjectProtocol?
     /// Called with the row and the field's text when a rename is committed.
     var onRenameItem: ((StoredItem, String) -> Void)?
+    var onCopyItems: (([StoredItem]) -> Void)?
 
     /// A context menu or a rename in progress keeps the shelf out.
     var holdsShelfOpen: Bool { isContextMenuOpen || renameField != nil }
@@ -1868,6 +1869,14 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
                 menu.addItem(.separator())
             }
 
+            let copyItems = NSMenuItem(
+                title: targets.count > 1 ? "Copy \(targets.count) Items" : "Copy",
+                action: #selector(copyItemsMenuAction(_:)),
+                keyEquivalent: ""
+            )
+            copyItems.target = self
+            menu.addItem(copyItems)
+
             let shareable = targets.filter(sharing.canShare)
             if !shareable.isEmpty {
                 let shareItem = NSMenuItem(
@@ -2311,6 +2320,12 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         menuTargetItem = nil
     }
 
+
+    @objc private func copyItemsMenuAction(_ sender: NSMenuItem) {
+        guard let item = menuTargetItem else { return }
+        onCopyItems?(actionItems(for: item))
+        menuTargetItem = nil
+    }
 
     @objc private func shareMenuAction(_ sender: NSMenuItem) {
         guard let item = menuTargetItem else { return }

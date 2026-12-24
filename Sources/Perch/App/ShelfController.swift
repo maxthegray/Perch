@@ -292,7 +292,9 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             store: store,
             themeStore: themeStore
         )
-        clipboard = ClipboardCoordinator(databaseURL: holding.clipboardHistoryFile)
+        clipboard = ClipboardCoordinator(
+            databaseURL: holding.clipboardHistoryFile, shelfFilesDirectory: holding.itemsDir
+        )
         reportProblemWindow = ReportProblemWindowController(clipboard: clipboard)
         settingsWindow = SettingsWindowController(
             themeStore: themeStore,
@@ -354,6 +356,10 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             self?.renameItem(item, to: text)
         }
 
+        hostView.onCopyItems = { [weak self] items in self?.clipboard.copy(items) }
+        clipboard.onPin = { [weak self] clip, movesFiles in
+            self?.pinClip(clip, movesFiles: movesFiles) ?? false
+        }
         hostView.onCardInteraction = { [weak self] in
             self?.markRevealUsed()
         }
@@ -2595,16 +2601,37 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         if menuBarPinned {
             menuBarPinReceivedItem = true
         }
+        guard stash(from: SourceApplicationCapture.current(), {
+            try snapshotter.snapshot(pasteboard, into: store)
+        }) else { return false }
+
+        // Keep the shelf open after a drop (the pointer is over it); it closes
+        // when the pointer leaves. A drop is the clearest possible use of the card,
+        // so a hover that revealed it is no longer provisional.
+        markRevealUsed()
+        cancelOpen()
+        cancelRetract()
+        return true
+    }
+
+    private func pinClip(_ clip: NSPasteboard, movesFiles: Bool) -> Bool {
+        stash(from: nil) { try snapshotter.snapshotClip(clip, into: store, movesFiles: movesFiles) }
+    }
+
+    /// Everything that follows a snapshot onto the shelf, whether it was dropped or pinned.
+    private func stash(
+        from sourceApplication: SourceApplicationContext?,
+        _ snapshot: () throws -> [PasteboardSnapshotResult]
+    ) -> Bool {
         let beforeCount = store.items.count
         let batchID = UUID()
         let droppedAt = Date()
-        let sourceApplication = SourceApplicationCapture.current()
 
         do {
             beginDropLayoutMutation()
             defer { endDropLayoutMutation() }
 
-            let results = try snapshotter.snapshot(pasteboard, into: store)
+            let results = try snapshot()
             for result in results {
                 registerScreenshotPresentationIfNeeded(for: result.item)
             }
@@ -2636,13 +2663,6 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                     recordingContext: recordingContext
                 )
             }
-
-            // Keep the shelf open after a drop (the pointer is over it); it closes
-            // when the pointer leaves. A drop is the clearest possible use of the card,
-            // so a hover that revealed it is no longer provisional.
-            markRevealUsed()
-            cancelOpen()
-            cancelRetract()
             return true
         } catch {
             NSLog("Perch drop failed: \(error)")

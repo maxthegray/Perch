@@ -12,7 +12,7 @@ enum VendModePolicy {
 /// never moved or relocated out of the shelf.
 @MainActor
 final class ItemDragSource: NSObject, NSDraggingSource {
-    private let items: [StoredItem]
+    let items: [StoredItem]
     private let copiesItems: Bool
     private let allowsTrash: Bool
     private var activeWriters: [StoredItemDragWriter] = []
@@ -25,7 +25,7 @@ final class ItemDragSource: NSObject, NSDraggingSource {
     /// Set when this drag lands back on the same Perch shelf. The destination accepts
     /// the drop so AppKit can finish normally, but the host restores the original rows
     /// instead of retiring and re-importing its own file promises.
-    private var returnedToPerch = false
+    private(set) var returnedToPerch = false
 
     /// Called off the main actor when a file-promise vend completes, with the recorded
     /// movement. The host hops it back to the main actor to append to the ledger.

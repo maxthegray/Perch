@@ -38,7 +38,7 @@ struct ClipboardSettingsSections: View {
                 }
                 .disabled(!clipboard.isEnabled)
             } footer: {
-                Text("↩ copy   ⌘1–9 pick   ⌥⌫ delete   esc close")
+                Text("↩ copy   ⌘1–9 pick   ⌘P put on shelf   ⌥⌫ delete   esc close")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

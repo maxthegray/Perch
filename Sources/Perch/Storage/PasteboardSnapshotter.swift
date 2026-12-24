@@ -23,6 +23,7 @@ struct PasteboardSnapshotter {
         insertionIndex: Int? = nil,
         referencesDroppedFiles: Bool? = nil,
         copiesDroppedFiles: Bool? = nil,
+        recordsOrigins: Bool = true,
         insertsIntoStore: Bool = true
     ) throws -> [PasteboardSnapshotResult] {
         let pasteboardItems = pasteboard.pasteboardItems ?? []
@@ -67,7 +68,8 @@ struct PasteboardSnapshotter {
                     id: directory.id,
                     directoryURL: directory.url,
                     referencesDroppedFiles: referencesDroppedFiles,
-                    copiesDroppedFiles: copiesDroppedFiles
+                    copiesDroppedFiles: copiesDroppedFiles,
+                    recordsOrigins: recordsOrigins
                 )
                 results.append(PasteboardSnapshotResult(
                     item: item,
@@ -92,6 +94,23 @@ struct PasteboardSnapshotter {
             for directory in createdDirectories { try? FileManager.default.removeItem(at: directory) }
             throw error
         }
+    }
+
+    /// A clip pinned from Perch Clipboard. Its files are copied whatever the drop settings
+    /// say, as pinning a clip never handed over the original; `movesFiles` is for files
+    /// written only for the pin.
+    func snapshotClip(
+        _ pasteboard: NSPasteboard,
+        into store: ItemStore,
+        movesFiles: Bool
+    ) throws -> [PasteboardSnapshotResult] {
+        try snapshot(
+            pasteboard,
+            into: store,
+            referencesDroppedFiles: false,
+            copiesDroppedFiles: !movesFiles,
+            recordsOrigins: false
+        )
     }
 
     func snapshotOwnedFile(
@@ -161,7 +180,8 @@ struct PasteboardSnapshotter {
         id: UUID,
         directoryURL: URL,
         referencesDroppedFiles referenceOverride: Bool?,
-        copiesDroppedFiles copyOverride: Bool?
+        copiesDroppedFiles copyOverride: Bool?,
+        recordsOrigins: Bool
     ) throws -> (item: StoredItem, pendingCopies: [(source: URL, destination: URL)]) {
         let fileManager = FileManager.default
         let repsDir = directoryURL.appendingPathComponent("reps", isDirectory: true)
@@ -233,7 +253,7 @@ struct PasteboardSnapshotter {
                         do {
                             try fileManager.moveItem(at: sourceURL, to: destinationURL)
                             // Remember where it came from so the shelf can put it back.
-                            originPaths[backingFileName] = sourceURL.path
+                            if recordsOrigins { originPaths[backingFileName] = sourceURL.path }
                         } catch {
                             NSLog("Perch could not move \(sourceURL.path) into shelf (\(error)); copying instead")
                             // Deferred off the main thread: a cross-volume copy of a

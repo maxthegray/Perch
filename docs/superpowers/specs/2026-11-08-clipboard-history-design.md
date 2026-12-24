@@ -4,8 +4,8 @@
 
 Friends who have Perch but not Maccy get Maccy's core loop inside Perch: press a hotkey,
 pick a recent clip from a popup, and it is back on the pasteboard. First built in Labs;
-shipped in 1.9.0 as a stock feature with its own Settings tab, on by default. Bridging clips with the shelf is
-later item #114 and out of scope here.
+shipped in 1.9.0 as a stock feature with its own Settings tab, on by default. Bridging clips with the shelf was
+out of scope here and came later; see the end.
 
 ## Decisions
 
@@ -56,3 +56,14 @@ later item #114 and out of scope here.
 - `PerchTests`: Labs unlock no longer enables Smart Perch, removal keeps Labs visible,
   clipboard off creates no database, panel placement clamping, key combo rules.
 - Manual: drive the real panel with window-scoped captures.
+
+## Clips and the shelf (2026-12-23)
+
+- **Clip → shelf:** the pin button or ⌘P puts the highlighted clip on the shelf as an ordinary
+  item. Files are always copied, whatever the drop settings; files that are gone are skipped,
+  and nothing left to pin beeps. An image clip becomes an image file.
+- **Shelf → history:** items dropped on the open popup go to the top of the history as one
+  clip. The clipboard and the shelf stay as they are. Copy in the shelf's right-click menu
+  copies to the clipboard, with the history on or off.
+- **Files are not duplicated.** A clip of a shelf file points into Perch's own folder, and is
+  dropped the next time the popup opens after that file is deleted.

@@ -62,9 +62,16 @@ final class ClipboardPanelController {
     let model: ClipboardPanelModel
     private let panel = ClipboardPanel()
     private let effect = NSVisualEffectView()
+    private let dropView = ClipboardDropView()
     private var resultsObserver: AnyCancellable?
 
     var isVisible: Bool { panel.isVisible }
+
+    /// Shelf items were dropped on the popup. Returns whether they were taken.
+    var onDrop: (([StoredItem]) -> Bool)? {
+        get { dropView.onDrop }
+        set { dropView.onDrop = newValue }
+    }
 
     init(model: ClipboardPanelModel) {
         self.model = model
@@ -81,6 +88,9 @@ final class ClipboardPanelController {
         hosting.frame = effect.bounds
         hosting.autoresizingMask = [.width, .height]
         effect.addSubview(hosting)
+        dropView.frame = effect.bounds
+        dropView.autoresizingMask = [.width, .height]
+        effect.addSubview(dropView)
         panel.contentView = effect
 
         panel.onKeyDown = { [weak self] event in
@@ -114,6 +124,7 @@ final class ClipboardPanelController {
         model.prepareForShowing(style: style)
         effect.material = style.material
         effect.layer?.cornerRadius = style.cornerRadius
+        dropView.cornerRadius = style.cornerRadius
         let size = style.size(forRows: model.results.count)
         let cursor = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(cursor, $0.frame, false) } ?? NSScreen.main
@@ -156,6 +167,10 @@ final class ClipboardPanelController {
         guard flags.contains(.command) else { return false }
         if let characters = event.charactersIgnoringModifiers, let digit = Int(characters), (1...9).contains(digit) {
             model.choose(at: digit - 1)
+            return true
+        }
+        if event.charactersIgnoringModifiers?.lowercased() == "p" {
+            model.pinSelected()
             return true
         }
         // Perch has no main menu, so the search field gets its editing shortcuts here.

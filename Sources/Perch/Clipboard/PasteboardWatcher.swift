@@ -55,14 +55,7 @@ final class PasteboardWatcher {
         }
         guard !isConcealed else { return }
 
-        let items = pasteboardItems.map { item in
-            let types = item.types.map(\.rawValue)
-            var data: [String: Data] = [:]
-            for type in item.types where ClipCapturePolicy.isStoredType(type.rawValue) {
-                data[type.rawValue] = item.data(forType: type)
-            }
-            return ClipPasteboardItem(types: types, data: data)
-        }
+        let items = pasteboardItems.map(ClipPasteboardItem.init)
         let source = changeCount == ownChangeCount
             ? nil
             : NSWorkspace.shared.frontmostApplication?.bundleIdentifier

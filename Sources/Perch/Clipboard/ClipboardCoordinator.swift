@@ -9,11 +9,15 @@ final class ClipboardCoordinator: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     let databaseURL: URL
+    /// See `ClipboardFeature.onPin`.
+    var onPin: ((NSPasteboard, Bool) -> Bool)?
+    private let shelfFilesDirectory: URL?
     private let pasteboard: NSPasteboard
     private var feature: ClipboardFeature?
 
-    init(databaseURL: URL, pasteboard: NSPasteboard = .general) {
+    init(databaseURL: URL, shelfFilesDirectory: URL? = nil, pasteboard: NSPasteboard = .general) {
         self.databaseURL = databaseURL
+        self.shelfFilesDirectory = shelfFilesDirectory
         self.pasteboard = pasteboard
         hotKey = KeyCombo.load()
     }
@@ -64,6 +68,15 @@ final class ClipboardCoordinator: ObservableObject {
         registerHotKey()
     }
 
+    /// Copies shelf items to the clipboard, whether or not the history is on.
+    func copy(_ items: [StoredItem]) {
+        guard ShelfClipboard.copy(items, to: pasteboard) else {
+            NSSound.beep()
+            return
+        }
+        feature?.noteOwnWrite()
+    }
+
     func clearHistory() {
         do {
             if let feature {
@@ -83,11 +96,15 @@ final class ClipboardCoordinator: ObservableObject {
 
     private func activate() {
         guard feature == nil else { return }
-        guard let feature = ClipboardFeature(databaseURL: databaseURL, limit: Self.storedHistoryLimit, pasteboard: pasteboard) else {
+        guard let feature = ClipboardFeature(
+            databaseURL: databaseURL, shelfFilesDirectory: shelfFilesDirectory,
+            limit: Self.storedHistoryLimit, pasteboard: pasteboard
+        ) else {
             UserDefaults.standard.set(false, forKey: PerchSettings.clipboardEnabled)
             errorMessage = "Perch Clipboard could not open its local database."
             return
         }
+        feature.onPin = { [weak self] clip, movesFiles in self?.onPin?(clip, movesFiles) ?? false }
         self.feature = feature
         isEnabled = true
         registerHotKey()

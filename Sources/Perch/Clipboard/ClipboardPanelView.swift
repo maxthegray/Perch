@@ -15,9 +15,12 @@ final class ClipboardPanelModel: ObservableObject {
     /// When the popup last opened; row ages are measured from it.
     @Published private(set) var shownAt = Date()
     @Published private(set) var style = ClipboardStyle.defaultStyle
+    /// Clips put on the shelf since the popup opened.
+    @Published private(set) var pinnedIDs: Set<Int64> = []
 
     var onChoose: ((ClipSummary) -> Void)?
     var onDelete: ((ClipSummary) -> Void)?
+    var onPin: ((ClipSummary) -> Bool)?
 
     private var clips: [ClipSummary] = []
     private var icons: [Int64: NSImage] = [:]
@@ -36,6 +39,7 @@ final class ClipboardPanelModel: ObservableObject {
         query = ""
         selectedIndex = 0
         shownAt = Date()
+        pinnedIDs = []
         showCount += 1
     }
 
@@ -60,6 +64,20 @@ final class ClipboardPanelModel: ObservableObject {
     func delete(at index: Int) {
         guard results.indices.contains(index) else { return }
         onDelete?(results[index])
+    }
+
+    func pinSelected() {
+        pin(at: selectedIndex)
+    }
+
+    func pin(at index: Int) {
+        guard results.indices.contains(index) else { return }
+        let clip = results[index]
+        if onPin?(clip) == true {
+            pinnedIDs.insert(clip.id)
+        } else {
+            NSSound.beep()
+        }
     }
 
     func icon(for clip: ClipSummary) -> NSImage {
@@ -185,6 +203,7 @@ struct ClipboardPanelView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(selected ? Color.white.opacity(0.8) : Self.faint)
             }
+            pinButton(clip, at: index, visible: selected, tint: Color.white.opacity(0.85))
             deleteButton(at: index, visible: selected, tint: Color.white.opacity(0.85))
         }
         .foregroundStyle(selected ? Color.white : Color.primary)
@@ -252,6 +271,7 @@ struct ClipboardPanelView: View {
 
             HStack(spacing: 14) {
                 hint("↩", "Copy")
+                hint("⌘P", "Put on Shelf")
                 hint("⌥⌫", "Delete")
                 hint("esc", "Close")
                 Spacer()
@@ -289,6 +309,7 @@ struct ClipboardPanelView: View {
             if index < 9 {
                 KeyHint(text: "⌘\(index + 1)", highlighted: selected)
             }
+            pinButton(clip, at: index, visible: selected, tint: Self.dim)
             deleteButton(at: index, visible: selected, tint: Self.dim)
         }
         .padding(.horizontal, 8)
@@ -302,19 +323,29 @@ struct ClipboardPanelView: View {
         .onTapGesture { model.choose(at: index) }
     }
 
-    /// Shown on the highlighted row only; its space is always held so titles never shift.
+    private func pinButton(_ clip: ClipSummary, at index: Int, visible: Bool, tint: Color) -> some View {
+        rowButton(
+            model.pinnedIDs.contains(clip.id) ? "pin.fill" : "pin", help: "Put on Shelf", visible: visible, tint: tint
+        ) { model.pin(at: index) }
+    }
+
     private func deleteButton(at index: Int, visible: Bool, tint: Color) -> some View {
-        Button {
-            model.delete(at: index)
-        } label: {
-            Image(systemName: "trash")
+        rowButton("trash", help: "Delete", visible: visible, tint: tint) { model.delete(at: index) }
+    }
+
+    /// Shown on the highlighted row only; its space is always held so titles never shift.
+    private func rowButton(
+        _ symbol: String, help: String, visible: Bool, tint: Color, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: 18, height: 18)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Delete")
+        .help(help)
         .opacity(visible ? 1 : 0)
         .allowsHitTesting(visible)
     }

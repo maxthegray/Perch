@@ -54,7 +54,7 @@ final class StoredItemDragWriter: NSFilePromiseProvider {
             if type.isContextBoundSourceType {
                 continue
             }
-            if providerTypeSet.contains(type) || isFilePromiseControlType(type) {
+            if providerTypeSet.contains(type) || type.isFilePromiseControlType {
                 continue
             }
             types.append(type)
@@ -87,7 +87,7 @@ final class StoredItemDragWriter: NSFilePromiseProvider {
             return super.pasteboardPropertyList(forType: type)
         }
 
-        if isFilePromiseControlType(type) {
+        if type.isFilePromiseControlType {
             return super.pasteboardPropertyList(forType: type)
         }
 
@@ -199,12 +199,13 @@ private enum StoredItemDragWriterError: Error {
     case destinationIsDirectory(URL)
 }
 
-private func isFilePromiseControlType(_ type: NSPasteboard.PasteboardType) -> Bool {
-    let identifier = type.rawValue
-    return identifier == "com.apple.NSFilePromiseItemMetaData"
-        || identifier == "com.apple.pasteboard.NSFilePromiseID"
-        || identifier.hasPrefix("com.apple.pasteboard.promised-")
-        || NSFilePromiseReceiver.readableDraggedTypes.contains(identifier)
+extension NSPasteboard.PasteboardType {
+    var isFilePromiseControlType: Bool {
+        rawValue == "com.apple.NSFilePromiseItemMetaData"
+            || rawValue == "com.apple.pasteboard.NSFilePromiseID"
+            || rawValue.hasPrefix("com.apple.pasteboard.promised-")
+            || NSFilePromiseReceiver.readableDraggedTypes.contains(rawValue)
+    }
 }
 
 private func promisedDestinationURL(

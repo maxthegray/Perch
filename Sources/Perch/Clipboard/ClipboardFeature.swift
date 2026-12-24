@@ -8,15 +8,26 @@ import UniformTypeIdentifiers
 /// pasteboard, no database is opened and no hotkey is held.
 @MainActor
 final class ClipboardFeature {
+    let panelModel = ClipboardPanelModel()
+    /// Puts a clip on the shelf, moving its files instead of copying them when the flag is
+    /// set. Returns false when it couldn't.
+    var onPin: ((NSPasteboard, Bool) -> Bool)?
+
     private let store: ClipStore
+    private let shelfFilesDirectory: URL?
     private let pasteboard: NSPasteboard
     private let watcher: PasteboardWatcher
-    private let panelModel = ClipboardPanelModel()
     private lazy var panel = ClipboardPanelController(model: panelModel)
     private var hotKey: GlobalHotKey?
     private let queue = DispatchQueue(label: "com.maximilianreich.perch.clipboard", qos: .utility)
 
-    init?(databaseURL: URL, limit: Int = ClipStore.defaultLimit, pasteboard: NSPasteboard = .general) {
+    init?(
+        databaseURL: URL,
+        shelfFilesDirectory: URL? = nil,
+        limit: Int = ClipStore.defaultLimit,
+        pasteboard: NSPasteboard = .general
+    ) {
+        self.shelfFilesDirectory = shelfFilesDirectory
         self.pasteboard = pasteboard
         watcher = PasteboardWatcher(pasteboard: pasteboard)
         do {
@@ -28,6 +39,8 @@ final class ClipboardFeature {
 
         panelModel.onChoose = { [weak self] clip in self?.restore(clip) }
         panelModel.onDelete = { [weak self] clip in self?.delete(clip) }
+        panelModel.onPin = { [weak self] clip in self?.pin(clip) ?? false }
+        panel.onDrop = { [weak self] items in self?.addToHistory(items) ?? false }
         watcher.onCopy = { [weak self] items, source in self?.record(items, source: source) }
         refresh()
         watcher.start()
@@ -39,7 +52,8 @@ final class ClipboardFeature {
         hotKey?.invalidate()
         hotKey = GlobalHotKey(combo: combo) { [weak self] in
             MainActor.assumeIsolated {
-                self?.watcher.poll()
+                self?.poll()
+                self?.dropDeadShelfClips()
                 self?.panel.toggle()
             }
         }
@@ -49,6 +63,39 @@ final class ClipboardFeature {
     func unregisterHotKey() {
         hotKey?.invalidate()
         hotKey = nil
+    }
+
+    /// Looks for a new copy now instead of at the next tick.
+    func poll() {
+        watcher.poll()
+    }
+
+    /// Call right after Perch writes to the pasteboard.
+    func noteOwnWrite() {
+        watcher.noteOwnWrite()
+    }
+
+    /// Puts shelf items at the top of the history as one clip, without touching the
+    /// clipboard. Returns false when they have nothing to paste.
+    @discardableResult
+    func addToHistory(_ items: [StoredItem]) -> Bool {
+        let copies = ShelfClipboard.pasteboardItems(for: items).map(ClipPasteboardItem.init)
+        guard !copies.isEmpty else { return false }
+        record(copies, source: nil)
+        return true
+    }
+
+    /// A file copied off the shelf lives in Perch's own folder, so its clip has nothing left
+    /// to paste once the item is gone.
+    func dropDeadShelfClips() {
+        guard let folder = shelfFilesDirectory.map({ $0.path + "/" }) else { return }
+        let clips = queue.sync { try? store.recent() } ?? []
+        let dead = clips.filter { clip in
+            clip.filePaths.contains { $0.hasPrefix(folder) && !FileManager.default.fileExists(atPath: $0) }
+        }
+        guard !dead.isEmpty else { return }
+        queue.sync { for clip in dead { try? store.delete(id: clip.id) } }
+        refresh()
     }
 
     func setHistoryLimit(_ limit: Int) throws {
@@ -95,19 +142,64 @@ final class ClipboardFeature {
     }
 
     private func restore(_ clip: ClipSummary) {
-        let representations = queue.sync { try? store.representations(for: clip.id) } ?? []
-        guard !representations.isEmpty else { return }
+        let items = Self.pasteboardItems(for: representations(of: clip))
+        guard !items.isEmpty else { return }
+        pasteboard.clearContents()
+        pasteboard.writeObjects(items)
+        watcher.noteOwnWrite()
+        panel.hide()
+    }
 
+    private func pin(_ clip: ClipSummary) -> Bool {
+        let representations = representations(of: clip)
+            .filter { !NSPasteboard.PasteboardType($0.type).isFilePromiseControlType }
+        let imageFile = clip.kind == .image ? Self.writeImageFile(named: clip.title, from: representations) : nil
+        defer { if let imageFile { try? FileManager.default.removeItem(at: imageFile.deletingLastPathComponent()) } }
+
+        let items = imageFile.map { [ShelfClipboard.pasteboardItem(forFile: $0)] }
+            ?? Self.pasteboardItems(for: representations).filter { item in
+                guard let url = item.string(forType: .fileURL).flatMap(URL.init(string:)) else { return true }
+                return FileManager.default.fileExists(atPath: url.path)
+            }
+        guard !items.isEmpty else { return false }
+
+        let pinboard = NSPasteboard(name: .init("Perch.Pin.\(UUID().uuidString)"))
+        defer { pinboard.releaseGlobally() }
+        pinboard.clearContents()
+        return pinboard.writeObjects(items) && onPin?(pinboard, imageFile != nil) ?? false
+    }
+
+    private func representations(of clip: ClipSummary) -> [ClipRepresentation] {
+        queue.sync { try? store.representations(for: clip.id) } ?? []
+    }
+
+    private static func pasteboardItems(for representations: [ClipRepresentation]) -> [NSPasteboardItem] {
         var items: [Int: NSPasteboardItem] = [:]
         for representation in representations {
             let item = items[representation.itemIndex] ?? NSPasteboardItem()
             item.setData(representation.data, forType: NSPasteboard.PasteboardType(representation.type))
             items[representation.itemIndex] = item
         }
-        pasteboard.clearContents()
-        pasteboard.writeObjects(items.keys.sorted().compactMap { items[$0] })
-        watcher.noteOwnWrite()
-        panel.hide()
+        return items.keys.sorted().compactMap { items[$0] }
+    }
+
+    /// The shelf drags out and converts files, not bare image data, so a pinned image
+    /// becomes one, in a temporary folder of its own.
+    private static func writeImageFile(named title: String, from representations: [ClipRepresentation]) -> URL? {
+        guard let image = ClipCapturePolicy.imageTypes.lazy.compactMap({ type in
+            representations.first { $0.type == type }
+        }).first, let fileExtension = UTType(image.type)?.preferredFilenameExtension else { return nil }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Perch.Pin.\(UUID().uuidString)", isDirectory: true)
+        let file = folder.appendingPathComponent("\(title).\(fileExtension)", isDirectory: false)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try image.data.write(to: file)
+            return file
+        } catch {
+            NSLog("Perch could not write a pinned image: \(error)")
+            return nil
+        }
     }
 
     private func delete(_ clip: ClipSummary) {
