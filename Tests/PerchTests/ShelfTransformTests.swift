@@ -513,6 +513,7 @@ final class ShelfTransformCoordinatorTests: XCTestCase {
             fixture.store.items.count == 2
                 && !fixture.store.items.contains { $0.id == valid.id }
                 && fixture.interaction.transformPlaceholders.count == 1
+                && fixture.interaction.transformPlaceholders[0].state != .pending
         }
         XCTAssertTrue(completed)
 
