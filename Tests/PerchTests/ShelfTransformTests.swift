@@ -638,6 +638,59 @@ final class ShelfTransformCoordinatorTests: XCTestCase {
         )
     }
 
+    /// Return used to put it in Perch's own work folder, which is emptied after every
+    /// conversion and at launch.
+    func testReturningAConvertedFilePutsItBesideTheOriginal() async throws {
+        for (addSource, mode) in [
+            (CoordinatorFixture.addOwnedImage, ShelfTransformOutputMode.replace),
+            (CoordinatorFixture.addOwnedImage, .duplicate),
+            (CoordinatorFixture.addReferencedImage, .replace)
+        ] {
+            let fixture = try CoordinatorFixture()
+            defer { fixture.remove() }
+            let source = try addSource(fixture)("photo.png")
+            let folder = try XCTUnwrap(source.originFolder)
+
+            fixture.coordinator.perform(.convert(.jpeg), on: [source], outputMode: mode)
+            let output = try await fixture.output(besides: [source])
+            let returned = fixture.store.returnToOrigin(output)
+            fixture.coordinator.shutDown()
+
+            XCTAssertEqual(returned.map { $0.deletingLastPathComponent().standardizedFileURL.path },
+                           [folder.standardizedFileURL.path])
+            XCTAssertTrue(returned.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        }
+    }
+
+    func testReturningAZipPutsItBesideTheFirstOriginal() async throws {
+        let fixture = try CoordinatorFixture()
+        defer { fixture.remove() }
+        let sources = [try fixture.addOwnedImage(named: "a.png"), try fixture.addOwnedImage(named: "b.png")]
+        let folder = try XCTUnwrap(sources[0].originFolder)
+
+        fixture.coordinator.perform(.zip, on: sources, outputMode: .replace)
+        let output = try await fixture.output(besides: sources)
+
+        XCTAssertEqual(
+            fixture.store.returnToOrigin(output).map { $0.deletingLastPathComponent().standardizedFileURL.path },
+            [folder.standardizedFileURL.path]
+        )
+    }
+
+    /// Nothing says where a dragged-in picture belongs, so its conversion has no Return either.
+    func testAConversionOfAFileWithNoOriginHasNoneEither() async throws {
+        let fixture = try CoordinatorFixture()
+        defer { fixture.remove() }
+        let file = try XCTUnwrap(fixture.addOwnedImage(named: "photo.png").backingFileURLs().first)
+        let source = try fixture.snapshotter.snapshotOwnedFile(file, into: fixture.store, at: 0)
+        let others = fixture.store.items
+
+        fixture.coordinator.perform(.convert(.jpeg), on: [source], outputMode: .duplicate)
+
+        let output = try await fixture.output(besides: others)
+        XCTAssertNil(output.metadata.originPaths)
+    }
+
     func testCancellingMergeWindowCreatesNoOutputOrWorkingFiles() throws {
         let fixture = try CoordinatorFixture()
         defer { fixture.remove() }
@@ -941,6 +994,17 @@ private final class CoordinatorFixture {
         let sourceURL = sourceDirectory.appendingPathComponent(name, isDirectory: false)
         try writeImage(to: sourceURL)
         return try snapshotOwnedFile(sourceURL)
+    }
+
+    /// Waits for the one row that isn't a source.
+    func output(besides sources: [StoredItem]) async throws -> StoredItem {
+        let sourceIDs = Set(sources.map(\.id))
+        for _ in 0..<500 {
+            if interaction.transformPlaceholders.isEmpty,
+               let output = store.items.first(where: { !sourceIDs.contains($0.id) }) { return output }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw CocoaError(.fileNoSuchFile)
     }
 
     func addOwnedTextFile(named name: String, contents: String) throws -> StoredItem {

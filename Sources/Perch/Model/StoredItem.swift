@@ -99,6 +99,14 @@ final class StoredItem: Identifiable {
         }
     }
 
+    /// The folder its first file was dropped from, nil where that wasn't recorded.
+    var originFolder: URL? {
+        guard let name = metadata.backingFileNames.first else { return nil }
+        let origin = metadata.originPaths?[name].map { URL(fileURLWithPath: $0) }
+            ?? metadata.referencedFiles?[name]?.resolvedURL()
+        return origin?.deletingLastPathComponent()
+    }
+
     func isReferencedFile(named fileName: String) -> Bool {
         metadata.referencedFiles?[fileName] != nil
     }

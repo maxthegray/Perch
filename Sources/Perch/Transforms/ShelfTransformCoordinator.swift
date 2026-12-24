@@ -237,18 +237,19 @@ final class ShelfTransformCoordinator {
                     && operation.expectedInputCountsBySource[sourceItemID] == 1
                 let replacesAggregateSources = operation.outputMode == .replace
                     && operation.action.producesAggregateOutput
-                let output = try snapshotter.snapshotOwnedFile(
-                    fileURL,
-                    into: store,
-                    at: insertionIndex,
-                    insertsIntoStore: false
-                )
                 let outputSources: [StoredItem]
                 if let source = operation.sourceItemsByID[sourceItemID], inputID != nil {
                     outputSources = [source]
                 } else {
                     outputSources = operation.orderedSourceItems
                 }
+                let output = try snapshotter.snapshotOwnedFile(
+                    fileURL,
+                    into: store,
+                    at: insertionIndex,
+                    originFolder: outputSources.lazy.compactMap(\.originFolder).first,
+                    insertsIntoStore: false
+                )
                 onProduceOutput?(operation.action, outputSources, output)
                 if let placeholderID {
                     interaction.removeTransformPlaceholder(placeholderID)
