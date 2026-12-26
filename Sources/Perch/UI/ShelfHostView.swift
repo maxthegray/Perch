@@ -361,8 +361,14 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         targets.isOverTrailingButton = trailingButtonContains(point)
         targets.dismissesEmptyFreeShelf = isFreeMode && store.items.isEmpty
         targets.hasActiveSelection = !interaction.selectedItemIDs.isEmpty
+        targets.isRenaming = renameField != nil
         targets.gestureInFlight = hasActiveLeftPress || shelfDragActive || reorderActive
         return targets
+    }
+
+    private func isBackground(_ point: NSPoint) -> Bool {
+        rowIndex(at: point) == nil && arrivalIndex(at: point) == nil
+            && !grabberZoneContains(point) && !trailingButtonContains(point)
     }
 
     /// Whether any row's trailing button (✕ / return arrow, file-it) covers `point`. Their
@@ -717,12 +723,14 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     // MARK: - Delete button + row drag
 
     override func mouseDown(with event: NSEvent) {
+        let endsRename = renameField != nil
         finishRename(commit: true)
         let point = convert(event.locationInWindow, from: nil)
         pressPoint = point
         resetDragState()
         endHoverRest()
         guard !isContextMenuOpen else { return }
+        if endsRename, !event.modifierFlags.contains(.control), isBackground(point) { return }
         if tripleClickHides {
             if event.clickCount >= 3 {
                 handleTripleClick()
@@ -2232,7 +2240,8 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         interaction.clearSelection()
 
         let frontmost = NSWorkspace.shared.frontmostApplication
-        appActiveBeforeRename = NSApp.isActive || frontmost == .current ? nil : frontmost
+        // Not `NSApp.isActive`: it can already be true here for the click that got us here.
+        appActiveBeforeRename = frontmost == .current ? nil : frontmost
         panel.allowsKeyForEditing = true
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKey()

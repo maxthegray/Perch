@@ -35,6 +35,8 @@ enum ShelfHitTestPolicy {
         /// A selected batch is cleared by clicking off it, so while one exists the
         /// background is a real target instead of a click-eater.
         var hasActiveSelection = false
+        /// Likewise, clicking off a name being edited finishes the edit.
+        var isRenaming = false
         /// A press this card already claimed keeps the rest of its gesture, wherever the
         /// pointer wanders.
         var gestureInFlight = false
@@ -52,5 +54,6 @@ enum ShelfHitTestPolicy {
             || targets.isScrollEvent
             || targets.dismissesEmptyFreeShelf
             || targets.hasActiveSelection
+            || targets.isRenaming
     }
 }

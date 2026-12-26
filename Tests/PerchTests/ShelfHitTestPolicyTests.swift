@@ -31,7 +31,8 @@ final class ShelfHitTestPolicyTests: XCTestCase {
             ("context click", { $0.isContextClick = true }),
             ("scroll", { $0.isScrollEvent = true }),
             ("empty free tile", { $0.dismissesEmptyFreeShelf = true }),
-            ("active selection", { $0.hasActiveSelection = true })
+            ("active selection", { $0.hasActiveSelection = true }),
+            ("rename in progress", { $0.isRenaming = true })
         ]
 
         for (name, apply) in interactive {
