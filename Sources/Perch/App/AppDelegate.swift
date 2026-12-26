@@ -76,8 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 offeredEdges: FirstRunExperience.offerableEdges()
             )
             self.welcome = welcome
-            welcome.onFinish = { [weak self, weak controller] launchAtLogin, edges, showsLabels in
-                controller?.setShowsItemNames(showsLabels)
+            welcome.onFinish = { [weak self, weak controller] launchAtLogin, edges, showsLabels, presence in
+                controller?.adopt(showsItemNames: showsLabels, presence: presence)
                 if loginItem.isAvailable {
                     loginItem.setEnabled(launchAtLogin)
                 }
@@ -156,15 +156,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             choices: WelcomeChoices(
                 launchAtLogin: loginItem.isEnabled,
                 edges: controller.currentEnabledEdges,
-                revealOnHover: PerchSettings.flag(PerchSettings.revealOnHover, default: true),
+                presence: controller.presence,
                 showsMenuBarIcon: PerchSettings.flag(PerchSettings.showsMenuBarIcon, default: true),
                 showsLabels: controller.showsItemNames
             )
         )
         self.welcome = welcome
         NSLog("Perch is showing the welcome window again")
-        welcome.onFinish = { [weak self, weak controller] launchAtLogin, edges, showsLabels in
-            controller?.setShowsItemNames(showsLabels)
+        welcome.onFinish = { [weak self, weak controller] launchAtLogin, edges, showsLabels, presence in
+            controller?.adopt(showsItemNames: showsLabels, presence: presence)
             if loginItem.isAvailable {
                 loginItem.setEnabled(launchAtLogin)
             }

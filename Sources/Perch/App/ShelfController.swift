@@ -15,6 +15,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private let store: ItemStore
     private let ledger: ProvenanceLedger
     private let settingsWindow: SettingsWindowController
+    private let shelfHotKey = ShelfHotKey()
     private let mergePDFWindow: MergePDFWindowController
     private let splitPDFWindow: SplitPDFWindowController
     private let shortcutsWindow = ShortcutsWindowController()
@@ -127,6 +128,9 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// User-toggled; defaults on, as a click-through peek (`peekOnHover`) when that is on.
     private var revealOnHover: Bool {
         PerchSettings.flag(PerchSettings.revealOnHover, default: true)
+    }
+    private var revealOnRest: Bool {
+        PerchSettings.flag(PerchSettings.revealOnRest, default: true)
     }
     /// Hover reveal for this hover: the setting, or Control held to ask for it anyway.
     private var hoverRevealRequested: Bool {
@@ -300,7 +304,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             themeStore: themeStore,
             edgeSettings: edgeSettings,
             smartPerch: smartPerch,
-            clipboard: clipboard
+            clipboard: clipboard,
+            shelfHotKey: shelfHotKey
         )
         mergePDFWindow = MergePDFWindowController()
         splitPDFWindow = SplitPDFWindowController()
@@ -513,7 +518,10 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             self?.onShowWelcome?()
         }
         menuBarIcon.onToggleShelf = { [weak self] point in
-            self?.toggleFromMenuBar(iconPoint: point)
+            self?.toggleShelf(near: point, reason: "menu bar")
+        }
+        shelfHotKey.onPress = { [weak self] in
+            self?.toggleShelf(near: NSEvent.mouseLocation, reason: "shortcut")
         }
         menuBarIcon.isShelfVisible = { [weak self] in
             self?.panel.isVisible == true
@@ -618,6 +626,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         windowController.hide(animated: false)
         installEdgeStripIfNeeded()
         menuBarIcon.start()
+        shelfHotKey.register()
 
         // Rebuild the edge tabs when displays are added/removed or change resolution,
         // so they never sit at stale positions or on a screen that no longer exists.
@@ -2778,7 +2787,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                     restStart = clock.now
                     continue
                 }
-                let rested = clock.now - restStart >= HoverRevealPolicy.restRevealDelay
+                let rested = HoverRevealPolicy.restReveals(after: clock.now - restStart, isOn: self.revealOnRest)
                 if rested || NSEvent.modifierFlags.contains(.control) {
                     if rested {
                         self.restRevealGranted = true
@@ -3142,9 +3151,14 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         shortcutsWindow.show()
     }
 
-    func setShowsItemNames(_ shows: Bool) {
-        themeStore.showsLabels = shows
+    /// Applies what the welcome window asked, besides the edges.
+    func adopt(showsItemNames: Bool, presence: ShelfPresence?) {
+        themeStore.showsLabels = showsItemNames
+        presence?.apply(to: themeStore)
     }
+
+    /// How much Perch shows up, or nil for a mix no choice makes.
+    var presence: ShelfPresence? { ShelfPresence(themeStore: themeStore) }
 
     func completeFirstRun(enabling edges: Set<ShelfEdge>) {
         edgeSettings.setEnabledEdges(edges)
@@ -3708,21 +3722,21 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         )
     }
 
-    // MARK: Menu bar icon
+    // MARK: Menu bar icon and shortcut
 
     /// Show the shelf and keep it out (see `menuBarPinned`). Choosing it again hides the
-    /// shelf.
-    private func toggleFromMenuBar(iconPoint: NSPoint) {
+    /// shelf. One with no edge to come out of appears near `point`.
+    private func toggleShelf(near point: NSPoint, reason: String) {
         if panel.isVisible {
             putShelfAway()
             return
         }
         guard usesEdgeDock, resolvedPreferredStrip() != nil else {
-            summonAtCursor(NSPoint(x: iconPoint.x - 60, y: iconPoint.y - 8))
+            summonAtCursor(NSPoint(x: point.x - 60, y: point.y - 8))
             return
         }
         markRevealUsed()
-        revealIfNeeded(reason: "menu bar")
+        revealIfNeeded(reason: reason)
         guard panel.isVisible else { return }
         menuBarPinned = true
         menuBarPinReceivedItem = false

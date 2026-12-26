@@ -14,6 +14,7 @@ enum GestureShortcuts {
         showsGrabHandle: Bool,
         copiesByDefault: Bool,
         revealOnHover: Bool,
+        revealOnRest: Bool,
         shakeToSummon: Bool,
         shelvesOnEdgeTouch: Bool,
         tripleClickHides: Bool
@@ -38,7 +39,9 @@ enum GestureShortcuts {
         }
         if !revealOnHover {
             rows.append(GestureShortcut(key: "⌃", gesture: "At edge", action: "Show shelf"))
-            rows.append(GestureShortcut(gesture: "Rest at edge 1.5s", action: "Show shelf"))
+            if revealOnRest {
+                rows.append(GestureShortcut(gesture: "Rest at edge 1.5s", action: "Show shelf"))
+            }
         }
         if shelvesOnEdgeTouch {
             rows.append(GestureShortcut(gesture: "Hold at edge", action: "Tuck away"))
@@ -55,21 +58,27 @@ struct CurrentShortcuts: DynamicProperty {
     @AppStorage(PerchSettings.showsGrabHandle) private var showsGrabHandle = false
     @AppStorage(PerchSettings.vendCopies) private var vendCopies = false
     @AppStorage(PerchSettings.revealOnHover) private var revealOnHover = true
+    @AppStorage(PerchSettings.revealOnRest) private var revealOnRest = true
     @AppStorage(PerchSettings.shakeToSummon) private var shakeToSummon = false
     @AppStorage(PerchSettings.shelveOnEdgeTouch) private var shelveOnEdgeTouch = true
     @AppStorage(PerchSettings.tripleClickToHide) private var tripleClickToHide = true
     @AppStorage(PerchSettings.clipboardEnabled) private var clipboardEnabled = true
     /// Read only so a re-recorded shortcut refreshes the list; `KeyCombo.load` decodes it.
     @AppStorage(PerchSettings.clipboardHotKey) private var clipboardHotKeyData: Data?
+    @AppStorage(PerchSettings.shelfHotKey) private var shelfHotKeyData: Data?
 
     var rows: [GestureShortcut] {
         let clipboard = clipboardEnabled
             ? [GestureShortcut(gesture: KeyCombo.load().displayString, action: "Perch Clipboard")]
             : []
-        return clipboard + GestureShortcuts.rows(
+        let shelf = ShelfHotKey.stored().map {
+            [GestureShortcut(gesture: $0.displayString, action: "Show or hide shelf")]
+        } ?? []
+        return shelf + clipboard + GestureShortcuts.rows(
             showsGrabHandle: showsGrabHandle,
             copiesByDefault: vendCopies,
             revealOnHover: revealOnHover,
+            revealOnRest: revealOnRest,
             shakeToSummon: shakeToSummon && LabsAccess.isUnlocked,
             shelvesOnEdgeTouch: shelveOnEdgeTouch,
             tripleClickHides: tripleClickToHide

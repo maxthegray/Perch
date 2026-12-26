@@ -47,6 +47,11 @@ enum PerchSettings {
     /// Reveal the shelf when the pointer rests at an enabled edge. Defaults off, which
     /// leaves the edges inert until a drag.
     static let revealOnHover = "Perch.RevealOnHover"
+    /// With hover reveal off, resting the pointer at an enabled edge still reveals the shelf
+    /// after a moment. Defaults on.
+    static let revealOnRest = "Perch.RevealOnRest"
+    /// The shortcut that shows and hides the shelf. Empty data when turned off.
+    static let shelfHotKey = "Perch.ShelfHotKey"
     /// With hover reveal on, the shelf first appears faded and click-through, and turns
     /// solid once the pointer rests on it. Defaults on.
     static let peekOnHover = "Perch.PeekOnHover"

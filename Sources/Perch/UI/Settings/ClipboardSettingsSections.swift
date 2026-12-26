@@ -34,7 +34,16 @@ struct ClipboardSettingsSections: View {
                 .disabled(!clipboard.isEnabled)
 
                 LabeledContent("Shortcut") {
-                    HotKeyRecorder(clipboard: clipboard)
+                    HotKeyRecorder(
+                        combo: clipboard.hotKey,
+                        suspend: clipboard.suspendHotKey,
+                        resume: clipboard.resumeHotKey,
+                        save: clipboard.setHotKey
+                    ) {
+                        if clipboard.hotKey != .clipboardDefault {
+                            Button("Reset") { clipboard.setHotKey(.clipboardDefault) }
+                        }
+                    }
                 }
                 .disabled(!clipboard.isEnabled)
             } footer: {
@@ -81,57 +90,5 @@ struct ClipboardSettingsSections: View {
 
     private var enabledBinding: Binding<Bool> {
         Binding(get: { clipboard.isEnabled }, set: { clipboard.setEnabled($0) })
-    }
-}
-
-/// Click, then press the new shortcut. Esc cancels.
-struct HotKeyRecorder: View {
-    @ObservedObject var clipboard: ClipboardCoordinator
-
-    @State private var isRecording = false
-    @State private var monitor: Any?
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Button(isRecording ? "Type shortcut" : clipboard.hotKey.displayString) {
-                isRecording ? stopRecording() : startRecording()
-            }
-            .frame(minWidth: 110, alignment: .trailing)
-            if clipboard.hotKey != .clipboardDefault, !isRecording {
-                Button("Reset") { clipboard.setHotKey(.clipboardDefault) }
-            }
-        }
-        .onDisappear(perform: stopRecording)
-    }
-
-    private func startRecording() {
-        clipboard.suspendHotKey()
-        isRecording = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 {
-                stopRecording()
-            } else if let combo = KeyCombo(event: event) {
-                stopRecording(saving: combo)
-            } else {
-                NSSound.beep()
-            }
-            return nil
-        }
-    }
-
-    private func stopRecording() {
-        stopRecording(saving: nil)
-    }
-
-    private func stopRecording(saving combo: KeyCombo?) {
-        guard isRecording else { return }
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        isRecording = false
-        if let combo {
-            clipboard.setHotKey(combo)
-        } else {
-            clipboard.resumeHotKey()
-        }
     }
 }

@@ -3,8 +3,10 @@ import SwiftUI
 /// When the shelf appears, how it moves, and when it stays open.
 struct BehaviorSettingsPane: View {
     @ObservedObject var themeStore: ThemeStore
+    @ObservedObject var shelfHotKey: ShelfHotKey
 
     @AppStorage(PerchSettings.revealOnHover) private var revealOnHover = true
+    @AppStorage(PerchSettings.revealOnRest) private var revealOnRest = true
     @AppStorage(PerchSettings.peekOnHover) private var peekOnHover = false
     @AppStorage(PerchSettings.revealOnDragStart) private var revealOnDragStart = true
     @AppStorage(PerchSettings.shelveOnEdgeTouch) private var shelveOnEdgeTouch = true
@@ -13,11 +15,20 @@ struct BehaviorSettingsPane: View {
 
     var body: some View {
         Form {
+            Section(ShelfPresencePicker.question) {
+                ShelfPresencePicker(selection: presence, hotKey: shelfHotKey.combo)
+            }
+
             Section("Show the shelf") {
                 Toggle(isOn: $revealOnHover) {
                     Text("When the pointer touches an edge")
-                    Text("When off, hold ⌃ Control or rest at the edge for 1.5 seconds.")
+                    Text("When off, hold ⌃ Control at the edge.")
                 }
+                Toggle(isOn: $revealOnRest) {
+                    Text("When the pointer rests at an edge")
+                    Text("Takes 1.5 seconds.")
+                }
+                .disabled(revealOnHover)
                 Toggle(isOn: $peekOnHover) {
                     Text("Fade in first")
                     Text("Clicks pass through until the pointer rests on the shelf.")
@@ -27,6 +38,21 @@ struct BehaviorSettingsPane: View {
                 Toggle(isOn: $themeStore.showsEdgeTab) {
                     Text("Edge reminder during long drags")
                     Text("Appears after five seconds of dragging.")
+                }
+                LabeledContent {
+                    HotKeyRecorder(
+                        combo: shelfHotKey.combo,
+                        suspend: shelfHotKey.unregister,
+                        resume: shelfHotKey.register,
+                        save: shelfHotKey.set
+                    ) {
+                        if shelfHotKey.combo != nil {
+                            Button("Turn Off") { shelfHotKey.set(nil) }
+                        }
+                    }
+                } label: {
+                    Text("Shortcut")
+                    Text(shelfHotKey.errorMessage ?? "Press it again to hide the shelf.")
                 }
             }
 
@@ -47,5 +73,16 @@ struct BehaviorSettingsPane: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var presence: Binding<ShelfPresence?> {
+        Binding(
+            get: {
+                ShelfPresence(.init(
+                    opensOnTouch: revealOnHover, opensOnRest: revealOnRest, remindsOnLongDrags: themeStore.showsEdgeTab
+                ))
+            },
+            set: { $0?.apply(to: themeStore) }
+        )
     }
 }
