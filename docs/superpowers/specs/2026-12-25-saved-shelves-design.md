@@ -26,8 +26,10 @@ A **Shelves** submenu appears in the shelf's right-click menu and the menu bar i
 - "Normal Shelf", then saved shelves, newest first, each with its item count. The open one is
   checked. Picking another switches to it, and shows the shelf if it was hidden.
 - **Save Shelf** (normal shelf open, at least one item): moves every item into a new saved shelf
-  and leaves the empty normal shelf open. It never asks for a name; it uses "12 items, Dec 25".
-- **Rename Shelf** (saved shelf open): an alert with a text field. A blank name changes nothing.
+  and leaves the empty normal shelf open. It asks for a name first; left blank, it uses
+  "12 items, Dec 25". Cancel saves nothing.
+- **Rename Shelf** (saved shelf open): edits the name on the card, or in an alert when the card is
+  hidden. A blank name changes nothing.
   Duplicate names are allowed.
 - **Return All Items** (saved shelf open): files go back where they came from. Anything that
   can't, such as clippings, files with no recorded origin and files whose return failed, moves to
@@ -37,8 +39,17 @@ A **Shelves** submenu appears in the shelf's right-click menu and the menu bar i
   deletes it, as Delete does for items today. Linked files stay where they are. Files dragged out
   moments earlier are kept until the next launch, since their destination may still be reading them.
 
-While a saved shelf is open, its name shows as one truncated line at the top of the card, below
-the grab handle. The card's height calculation includes that line.
+While any shelf is saved, the open shelf's name shows at the top of the card, below the grab handle
+when there is one. Without saved shelves the card has no name line and keeps its old height. The
+name is also the quickest way to switch:
+
+- Clicking it opens a menu of the shelves with Save Shelf or Rename Shelf below them. Return All
+  Items and Delete Shelf stay in the right-click menu.
+- Double-clicking a saved shelf's name edits it in place. Return or clicking away keeps the new
+  name, Escape the old one. The menu waits a quarter of a second for the second click; clicking the
+  arrow, or the normal shelf's name, opens it at once.
+- Clicks on the name never count toward triple-click to hide.
+- The card is at least wide enough for the name, up to 180 points. Longer names are truncated.
 
 The open shelf is remembered across restarts. If it can't be found, the normal shelf opens. An
 emptied saved shelf stays until it is deleted.

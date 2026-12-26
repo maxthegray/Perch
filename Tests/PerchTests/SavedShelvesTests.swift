@@ -60,6 +60,60 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertTrue(fixture.library.shelves().isEmpty)
     }
 
+    func testSavingAsksForANameAndTrimsIt() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("a.pdf")
+        fixture.saveName = "  Applications \n"
+
+        fixture.shelves.save()
+
+        XCTAssertEqual(fixture.library.shelves().map(\.name), ["Applications"])
+        XCTAssertEqual(
+            fixture.savePrompts,
+            [SavedShelfLibrary.defaultName(itemCount: 1, date: Date())]
+        )
+    }
+
+    func testSavingWithABlankNameUsesTheSuggestedOne() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("a.pdf")
+        fixture.saveName = "  "
+
+        fixture.shelves.save()
+
+        XCTAssertEqual(fixture.library.shelves().map(\.name), fixture.savePrompts)
+    }
+
+    func testCancellingTheNameSavesNothing() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        let item = try fixture.addItem("a.pdf")
+        fixture.saveName = nil
+
+        fixture.shelves.save()
+
+        XCTAssertEqual(fixture.savePrompts.count, 1)
+        XCTAssertEqual(fixture.store.items.map(\.id), [item.id])
+        XCTAssertTrue(fixture.library.shelves().isEmpty)
+        XCTAssertTrue(fixture.problems.isEmpty)
+    }
+
+    /// Files can still arrive while the name is being typed.
+    func testAShelfThatGotBusyDuringNamingIsNotSavedAndSaysSo() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        let item = try fixture.addItem("a.pdf")
+        fixture.whileNaming = { fixture.isBusy = true }
+
+        fixture.shelves.save()
+
+        XCTAssertEqual(fixture.store.items.map(\.id), [item.id])
+        XCTAssertTrue(fixture.library.shelves().isEmpty)
+        XCTAssertEqual(fixture.problems, ["Shelf not saved"])
+    }
+
     func testDefaultNameCountsItems() {
         let date = Date(timeIntervalSince1970: 1_766_664_000)
         XCTAssertTrue(SavedShelfLibrary.defaultName(itemCount: 1, date: date).hasPrefix("1 item, "))
@@ -329,6 +383,23 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertEqual(fixture.deletePrompts.map(\.count), [1, 1])
     }
 
+    /// Perch keeps running behind the question, so a file can land on the shelf meanwhile.
+    func testAFileThatArrivesWhileDeletingIsConfirmedIsNotDeleted() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("a.pdf")
+        fixture.shelves.save()
+        let saved = try XCTUnwrap(fixture.library.shelves().first)
+        fixture.shelves.open(saved.id)
+        fixture.whileConfirmingDelete = { _ = try? fixture.addItem("late.pdf") }
+
+        fixture.shelves.deleteOpenShelf()
+
+        XCTAssertEqual(fixture.shelves.openShelf?.id, saved.id)
+        XCTAssertEqual(fixture.store.items.map(\.metadata.title).sorted(), ["a.pdf", "late.pdf"])
+        XCTAssertEqual(fixture.problems, ["Shelf not deleted"])
+    }
+
     func testRenamingTrimsAndIgnoresABlankName() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
@@ -345,6 +416,94 @@ final class SavedShelvesTests: XCTestCase {
         fixture.newName = "   "
         fixture.shelves.renameOpenShelf()
         XCTAssertEqual(fixture.library.shelves().map(\.name), ["Applications"])
+    }
+
+    func testRenamingHappensOnTheCardWhenItCan() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("a.pdf")
+        fixture.shelves.save()
+        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        fixture.newName = "From the alert"
+        var requests = 0
+        fixture.shelves.renameInPlace = { requests += 1; return true }
+
+        fixture.shelves.renameOpenShelf()
+
+        XCTAssertEqual(requests, 1)
+        XCTAssertNotEqual(fixture.shelves.openShelf?.name, "From the alert")
+    }
+
+    /// The name was already typed; losing it because a file is arriving would be silly.
+    func testANameTypedOnTheCardIsKeptEvenWhileBusy() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("a.pdf")
+        fixture.shelves.save()
+        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        fixture.isBusy = true
+
+        fixture.shelves.renameOpenShelf(to: " Taxes ")
+        fixture.shelves.renameOpenShelf(to: "  ")
+
+        XCTAssertEqual(fixture.library.shelves().map(\.name), ["Taxes"])
+        XCTAssertEqual(fixture.title, ShelfTitle(name: "Taxes", canRename: true))
+    }
+
+    // MARK: Name line
+
+    func testTheCardIsOnlyNamedWhileThereIsSomethingToSwitchBetween() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        let normal = ShelfTitle(name: "Normal Shelf", canRename: false)
+        XCTAssertNil(fixture.title)
+        try fixture.addItem("a.pdf")
+        XCTAssertNil(fixture.title)
+
+        fixture.saveName = "Taxes"
+        fixture.shelves.save()
+        XCTAssertEqual(fixture.title, normal)
+        XCTAssertEqual(try fixture.relaunch().title, normal)
+
+        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        let saved = ShelfTitle(name: "Taxes", canRename: true)
+        XCTAssertEqual(fixture.title, saved)
+        XCTAssertEqual(try fixture.relaunch().title, saved)
+
+        fixture.shelves.open(nil)
+        XCTAssertEqual(fixture.title, normal)
+
+        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        fixture.shelves.deleteOpenShelf()
+        XCTAssertNil(fixture.title)
+    }
+
+    func testAFailedSaveLeavesTheCardUnnamed() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("a.pdf")
+        fixture.shelves.moveItem = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+
+        fixture.shelves.save()
+
+        XCTAssertEqual(fixture.problems, ["Shelf not saved"])
+        XCTAssertNil(fixture.title)
+    }
+
+    func testTheNameMenuSwitchesSavesAndRenamesButNeverDeletes() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        let old = try fixture.library.create(name: "Old", createdAt: Date(timeIntervalSince1970: 1))
+
+        XCTAssertEqual(
+            SavedShelvesMenu.makeSwitcher(for: fixture.shelves)?.items.map(\.title),
+            ["Normal Shelf (0)", "Old (0)", "", "Save Shelf"]
+        )
+        fixture.shelves.open(old.id)
+        XCTAssertEqual(
+            SavedShelvesMenu.makeSwitcher(for: fixture.shelves)?.items.map(\.title),
+            ["Normal Shelf (0)", "Old (0)", "", "Rename Shelf"]
+        )
     }
 
     // MARK: Availability
@@ -443,8 +602,15 @@ private final class SavedShelvesFixture {
 
     var isEnabled = true
     var isBusy = false
+    /// What the card was last told to show as its name.
+    private(set) var title: ShelfTitle?
+    /// What the user types when saving; nil cancels.
+    var saveName: String? = ""
+    var whileNaming: () -> Void = {}
+    private(set) var savePrompts: [String] = []
     var newName: String?
     var confirmsDelete = true
+    var whileConfirmingDelete: () -> Void = {}
     private(set) var deletePrompts: [(name: String, count: Int)] = []
     private(set) var problems: [String] = []
 
@@ -468,10 +634,17 @@ private final class SavedShelvesFixture {
         try store.load()
         shelves.isEnabled = { [unowned self] in self.isEnabled }
         shelves.isBusy = { [unowned self] in self.isBusy }
+        shelves.titleChanged = { [unowned self] in self.title = $0 }
         shelves.prompts = SavedShelvesPrompts(
+            nameToSave: { [unowned self] suggested in
+                self.savePrompts.append(suggested)
+                self.whileNaming()
+                return self.saveName
+            },
             newName: { [unowned self] _ in self.newName },
             confirmsDelete: { [unowned self] name, count in
                 self.deletePrompts.append((name, count))
+                self.whileConfirmingDelete()
                 return self.confirmsDelete
             },
             report: { [unowned self] title, _ in self.problems.append(title) }

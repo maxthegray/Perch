@@ -1,10 +1,22 @@
 import AppKit
 
-/// The Shelves submenu, shared by the shelf's right-click menu and the menu bar icon.
+/// The lists of shelves. All are nil when saved shelves are off and there are none.
 @MainActor
 enum SavedShelvesMenu {
-    /// Nil when saved shelves are off and there are none.
+    /// The Shelves submenu, shared by the shelf's right-click menu and the menu bar icon.
     static func makeItem(for shelves: SavedShelvesCoordinator) -> NSMenuItem? {
+        guard let menu = makeMenu(for: shelves, offersRemoval: true) else { return nil }
+        let item = NSMenuItem(title: "Shelves", action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+
+    /// The menu under the card's name. Leaves out what empties or deletes a shelf.
+    static func makeSwitcher(for shelves: SavedShelvesCoordinator) -> NSMenu? {
+        makeMenu(for: shelves, offersRemoval: false)
+    }
+
+    private static func makeMenu(for shelves: SavedShelvesCoordinator, offersRemoval: Bool) -> NSMenu? {
         guard let state = shelves.menuState() else { return nil }
         let menu = NSMenu(title: "Shelves")
         menu.autoenablesItems = false
@@ -35,13 +47,12 @@ enum SavedShelvesMenu {
         }
         if state.isSavedShelfOpen {
             add("Rename Shelf") { [weak shelves] in shelves?.renameOpenShelf() }
+        }
+        if state.isSavedShelfOpen, offersRemoval {
             add("Return All Items") { [weak shelves] in shelves?.returnAllItems() }
             add("Delete Shelf") { [weak shelves] in shelves?.deleteOpenShelf() }
         }
-
-        let item = NSMenuItem(title: "Shelves", action: nil, keyEquivalent: "")
-        item.submenu = menu
-        return item
+        return menu
     }
 }
 
@@ -57,25 +68,26 @@ private final class ActionMenuItem: NSMenuItem {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// After menu tracking ends, so an alert never opens underneath it.
+    /// After menu tracking ends, so an alert never opens underneath it. Not on the main
+    /// queue, which would stand still until the alert closes.
     @objc private func run() {
-        DispatchQueue.main.async(execute: perform)
+        RunLoop.main.perform(inModes: [.default], block: perform)
     }
 }
 
 extension SavedShelvesPrompts {
     @MainActor
     static let alerts = SavedShelvesPrompts(
+        nameToSave: { suggested in
+            askForName(
+                title: "Name This Shelf",
+                detail: "Everything on it is put away until you open it again.",
+                button: "Save Shelf",
+                placeholder: suggested
+            )
+        },
         newName: { current in
-            let field = NSTextField(string: current)
-            field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
-            let alert = NSAlert()
-            alert.messageText = "Rename Shelf"
-            alert.accessoryView = field
-            alert.addButton(withTitle: "Rename")
-            alert.addButton(withTitle: "Cancel")
-            alert.window.initialFirstResponder = field
-            return run(alert) ? field.stringValue : nil
+            askForName(title: "Rename Shelf", button: "Rename", current: current)
         },
         confirmsDelete: { name, itemCount in
             let alert = NSAlert()
@@ -98,6 +110,29 @@ extension SavedShelvesPrompts {
             _ = run(alert)
         }
     )
+
+    @MainActor
+    private static func askForName(
+        title: String,
+        detail: String = "",
+        button: String,
+        current: String = "",
+        placeholder: String? = nil
+    ) -> String? {
+        let field = NSTextField(string: current)
+        field.placeholderString = placeholder
+        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.accessoryView = field
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Cancel")
+        // The field only joins the window at layout, and can't take focus before that.
+        alert.layout()
+        alert.window.initialFirstResponder = field
+        return run(alert) ? field.stringValue : nil
+    }
 
     /// Perch is a background app, so an alert needs it brought forward first.
     @MainActor

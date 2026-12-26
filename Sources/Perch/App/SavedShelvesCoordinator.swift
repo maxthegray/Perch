@@ -2,6 +2,8 @@ import Foundation
 
 /// The questions and messages saved shelves put to the user, replaceable in tests.
 struct SavedShelvesPrompts {
+    /// Suggested name in, typed name out; blank takes the suggestion and nil cancels.
+    var nameToSave: (_ suggested: String) -> String?
     /// Current name in, new name out; nil cancels.
     var newName: (String) -> String?
     var confirmsDelete: (_ name: String, _ itemCount: Int) -> Bool
@@ -27,6 +29,8 @@ final class SavedShelvesCoordinator {
         var isBusy: Bool
     }
 
+    static let normalShelfName = "Normal Shelf"
+
     private let store: ItemStore
     private let library: SavedShelfLibrary
     private let defaults: UserDefaults
@@ -40,16 +44,21 @@ final class SavedShelvesCoordinator {
     /// Files still arriving or converting would land on the wrong shelf after a switch.
     var isBusy: () -> Bool = { false }
     var prompts = SavedShelvesPrompts(
+        nameToSave: { _ in nil },
         newName: { _ in nil },
         confirmsDelete: { _, _ in false },
         report: { _, _ in }
     )
     var moveItem: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
 
-    /// Called with the name to show, nil for the normal shelf, before the items change.
-    /// The Bool says whether the user asked to see the shelf, so it must stay up.
-    var willSwitch: (String?, Bool) -> Void = { _, _ in }
+    /// Called before the items change. The Bool says whether the user asked to see the
+    /// shelf, so it must stay up.
+    var willSwitch: (Bool) -> Void = { _ in }
     var didSwitch: (Bool) -> Void = { _ in }
+    /// The card's name line, nil while there is nothing to switch between.
+    var titleChanged: (ShelfTitle?) -> Void = { _ in }
+    /// Edits the name on the card; false when the card isn't showing.
+    var renameInPlace: () -> Bool = { false }
 
     init(store: ItemStore, library: SavedShelfLibrary, defaults: UserDefaults = .standard) {
         self.store = store
@@ -60,14 +69,25 @@ final class SavedShelvesCoordinator {
     /// Reopen the shelf that was open at quit. The store has the normal shelf loaded.
     func restoreAtLaunch() {
         library.cleanUpAtLaunch()
+        defer { showTitle() }
         guard let remembered = defaults.string(forKey: PerchSettings.openSavedShelf) else { return }
         guard let shelf = library.shelves().first(where: { $0.id.uuidString == remembered }) else {
             openShelf = nil
             return
         }
         openShelf = shelf
-        willSwitch(shelf.name, false)
+        willSwitch(false)
         store.open(library.holding(for: shelf.id))
+    }
+
+    private func showTitle(leavingOut removed: UUID? = nil) {
+        if let openShelf {
+            titleChanged(ShelfTitle(name: openShelf.name, canRename: true))
+        } else if library.shelves().contains(where: { $0.id != removed }) {
+            titleChanged(ShelfTitle(name: Self.normalShelfName, canRename: false))
+        } else {
+            titleChanged(nil)
+        }
     }
 
     // MARK: Menu
@@ -79,7 +99,7 @@ final class SavedShelvesCoordinator {
         guard isEnabled() || !saved.isEmpty else { return nil }
         let rows = [MenuState.Row(
             id: nil,
-            title: title("Normal Shelf", holding: library.root, isOpen: openShelf == nil),
+            title: title(Self.normalShelfName, holding: library.root, isOpen: openShelf == nil),
             isOpen: openShelf == nil
         )] + saved.map { shelf in
             let isOpen = shelf.id == openShelf?.id
@@ -104,18 +124,29 @@ final class SavedShelvesCoordinator {
 
     // MARK: Actions
 
-    /// Move everything on the normal shelf to a new saved one.
+    private var suggestedName: String {
+        SavedShelfLibrary.defaultName(itemCount: store.items.count, date: Date())
+    }
+
+    /// Move everything on the normal shelf to a new saved one, after asking for its name.
     func save() {
-        guard openShelf == nil, !store.items.isEmpty, !isBusy() else { return }
+        guard openShelf == nil, !store.items.isEmpty, !isBusy(),
+              let typed = prompts.nameToSave(suggestedName)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              openShelf == nil, !store.items.isEmpty else { return }
+        guard !isBusy() else {
+            prompts.report("Shelf not saved", "Perch was still working on a file. Try again in a moment.")
+            return
+        }
         let count = store.items.count
         do {
-            let shelf = try library.create(
-                name: SavedShelfLibrary.defaultName(itemCount: count, date: Date())
-            )
+            let shelf = try library.create(name: typed.isEmpty ? suggestedName : typed)
             let holding = library.holding(for: shelf.id)
-            willSwitch(nil, false)
+            willSwitch(false)
+            showTitle()
             defer {
                 closedShelfPaths = nil
+                showTitle()
                 didSwitch(false)
             }
             do {
@@ -143,14 +174,20 @@ final class SavedShelvesCoordinator {
     }
 
     func renameOpenShelf() {
-        guard let shelf = openShelf, !isBusy(),
-              let name = prompts.newName(shelf.name)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !name.isEmpty, name != shelf.name, openShelf?.id == shelf.id else { return }
+        guard let shelf = openShelf, !renameInPlace(),
+              let name = prompts.newName(shelf.name),
+              openShelf?.id == shelf.id else { return }
+        renameOpenShelf(to: name)
+    }
+
+    /// Blank keeps the old name.
+    func renameOpenShelf(to typed: String) {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let shelf = openShelf, !name.isEmpty, name != shelf.name else { return }
         do {
-            let renamed = try library.rename(shelf, to: name)
-            openShelf = renamed
-            willSwitch(renamed.name, true)
-            didSwitch(true)
+            openShelf = try library.rename(shelf, to: name)
+            showTitle()
+            didSwitch(false)
         } catch {
             prompts.report("Shelf not renamed", error.localizedDescription)
         }
@@ -187,15 +224,20 @@ final class SavedShelvesCoordinator {
 
     /// Delete the open shelf and what is on it, after asking.
     func deleteOpenShelf() {
+        let asked = Set(store.items.map(\.id))
         guard let shelf = openShelf, !isBusy(),
-              prompts.confirmsDelete(shelf.name, store.items.count + store.unreadableItemCount),
-              openShelf?.id == shelf.id, !isBusy() else { return }
+              prompts.confirmsDelete(shelf.name, asked.count + store.unreadableItemCount),
+              openShelf?.id == shelf.id else { return }
+        guard !isBusy(), asked.isSuperset(of: store.items.map(\.id)) else {
+            prompts.report("Shelf not deleted", "Something was still arriving on it. Check the shelf, then try again.")
+            return
+        }
         PerchLog.action("deleted a saved shelf, \(store.items.count) item(s)")
         close(shelf)
     }
 
     private func close(_ shelf: SavedShelf) {
-        show(nil, keepsShelfUp: false)
+        show(nil, keepsShelfUp: false, leavingOut: shelf.id)
         library.remove(
             shelf.id,
             sparingRetiredItems: store.hasRetiredItems(in: library.holding(for: shelf.id))
@@ -203,9 +245,10 @@ final class SavedShelvesCoordinator {
         closedShelfPaths = nil
     }
 
-    private func show(_ shelf: SavedShelf?, keepsShelfUp: Bool) {
-        willSwitch(shelf?.name, keepsShelfUp)
+    private func show(_ shelf: SavedShelf?, keepsShelfUp: Bool, leavingOut removed: UUID? = nil) {
+        willSwitch(keepsShelfUp)
         openShelf = shelf
+        showTitle(leavingOut: removed)
         closedShelfPaths = nil
         store.open(shelf.map { library.holding(for: $0.id) } ?? library.root)
         didSwitch(keepsShelfUp)

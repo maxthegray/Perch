@@ -7,6 +7,12 @@ struct SavedShelf: Codable, Equatable, Identifiable {
     let createdAt: Date
 }
 
+/// The name line at the top of the card.
+struct ShelfTitle: Equatable {
+    var name: String
+    var canRename: Bool
+}
+
 /// The saved shelves on disk, under `shelves/<uuid>/`. Knows nothing about which shelf is
 /// open; see `SavedShelvesCoordinator`.
 @MainActor

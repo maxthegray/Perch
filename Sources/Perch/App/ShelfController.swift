@@ -2831,7 +2831,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             && themeStore.showsGrabHandle
             && (revealMode != .free || !freeShelfLocked)
         let topStrip = (showsGrabber ? RowMetrics.grabberZoneHeight : 0)
-            + hostView.interaction.shelfNameHeight
+            + hostView.interaction.shelfTitleHeight
         let ghostCount = arrivals.suppressed ? 0 : arrivals.visibleGhosts.count
         let rowCount = itemCount + ghostCount + hostView.transformPlaceholderCount
         guard rowCount > 0 else {
@@ -2900,10 +2900,18 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         return max(measuredContentHeight ?? estimate, estimate)
     }
 
-    /// The card's width on a given edge. Empty (and icons-only) it stays a compact strip.
+    /// The card's width on a given edge, with room for the shelf's name.
+    private func cardWidth(for edge: ShelfEdge) -> CGFloat {
+        max(
+            rowsWidth(for: edge),
+            RowMetrics.minimumCardWidth(shelfTitle: hostView.interaction.shelfTitle?.name)
+        )
+    }
+
+    /// The width the rows call for. Empty (and icons-only) it stays a compact strip.
     /// Named item rows hug the widest visible title; the Width setting is their ceiling
     /// rather than a fixed amount of empty card.
-    private func cardWidth(for edge: ShelfEdge) -> CGFloat {
+    private func rowsWidth(for edge: ShelfEdge) -> CGFloat {
         let showsGhosts = !arrivals.suppressed && !arrivals.visibleGhosts.isEmpty
         if sizingItems.isEmpty && hostView.transformPlaceholderCount == 0 && !showsGhosts {
             return Self.emptyCardWidth * themeStore.widthScale
@@ -3700,8 +3708,6 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         )
     }
 
-    // MARK: Menu bar icon
-
     // MARK: Saved shelves
 
     private func connectSavedShelves() {
@@ -3717,13 +3723,22 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                 || !self.hostView.interaction.deletingItemIDs.isEmpty
                 || !self.hostView.interaction.vendingItemIDs.isEmpty
         }
-        savedShelves.willSwitch = { [weak self] name, keepsShelfUp in
+        savedShelves.willSwitch = { [weak self] keepsShelfUp in
             guard let self else { return }
             self.openingAnotherShelf = keepsShelfUp
-            self.hostView.prepareForShelfSwitch(to: name)
+            self.hostView.prepareForShelfSwitch()
         }
         savedShelves.didSwitch = { [weak self] keepsShelfUp in
             self?.shelfDidSwitch(keepsShelfUp: keepsShelfUp)
+        }
+        savedShelves.titleChanged = { [weak self] title in
+            self?.hostView.interaction.shelfTitle = title
+        }
+        savedShelves.renameInPlace = { [weak self] in self?.hostView.beginShelfRename() ?? false }
+        hostView.onRenameShelfRequested = { [weak self] in self?.savedShelves.renameOpenShelf() }
+        hostView.onRenameShelf = { [weak self] name in self?.savedShelves.renameOpenShelf(to: name) }
+        hostView.makeShelfSwitcherMenu = { [weak self] in
+            self.flatMap { SavedShelvesMenu.makeSwitcher(for: $0.savedShelves) }
         }
         let makeItem = { [weak self] () -> NSMenuItem? in
             self.flatMap { SavedShelvesMenu.makeItem(for: $0.savedShelves) }
@@ -3747,6 +3762,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         resizeToFitVisible()
     }
 
+    // MARK: Menu bar icon
+
     /// Show the shelf and keep it out (see `menuBarPinned`). Choosing it again hides the
     /// shelf.
     private func toggleFromMenuBar(iconPoint: NSPoint) {
@@ -3764,7 +3781,6 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         menuBarPinned = true
         menuBarPinReceivedItem = false
     }
-
 
     /// Triple-click, or the menu bar icon's Hide Shelf. A docked shelf holding things
     /// tucks into its edge exactly as holding the pointer there would, lump and all, so

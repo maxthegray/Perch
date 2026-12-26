@@ -56,12 +56,13 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     private(set) var isContextMenuOpen = false
     /// The inline rename field over a row's title, while it is open.
     private var renameField: NSTextField?
-    private var renamingItem: StoredItem?
+    private var commitRename: ((String) -> Void)?
     /// Perch is a background app; it takes focus only for typing and hands it back.
     private var appActiveBeforeRename: NSRunningApplication?
     private var renameResignObserver: NSObjectProtocol?
     /// Called with the row and the field's text when a rename is committed.
     var onRenameItem: ((StoredItem, String) -> Void)?
+    var onRenameShelf: ((String) -> Void)?
     var onCopyItems: (([StoredItem]) -> Void)?
 
     /// A context menu or a rename in progress keeps the shelf out.
@@ -168,6 +169,13 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
 
     /// Builds the Shelves submenu, or nil when saved shelves are off.
     var makeShelvesMenuItem: (() -> NSMenuItem?)?
+    /// Builds the menu under the shelf's name.
+    var makeShelfSwitcherMenu: (() -> NSMenu?)?
+    /// The shelf's name was double-clicked.
+    var onRenameShelfRequested: (() -> Void)?
+    lazy var presentMenu: (NSMenu, NSPoint) -> Void = { [unowned self] menu, point in
+        menu.popUp(positioning: nil, at: point, in: self)
+    }
 
     /// Called when the user picks "Settings"; the controller opens the window.
     var onShowSettings: (() -> Void)?
@@ -233,6 +241,12 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         let clamped = min(max(progress, 0), 1)
         guard abs(interaction.grabberRevealProgress - clamped) > 0.0001 else { return }
         interaction.grabberRevealProgress = clamped
+        keepShelfRenameFieldInPlace()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        keepShelfRenameFieldInPlace()
     }
 
     init(
@@ -356,6 +370,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
             && event?.modifierFlags.contains(Self.shelfDragModifier) == true
 
         targets.isOverGrabHandle = grabberZoneContains(point)
+        targets.isOverShelfTitle = shelfTitleRect?.contains(point) == true
         targets.isOverRow = rowIndex(at: point) != nil
         targets.isOverGhostRow = arrivalIndex(at: point) != nil
         targets.isOverTrailingButton = trailingButtonContains(point)
@@ -465,6 +480,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         let point = convert(event.locationInWindow, from: nil)
         interaction.hoveredItemID = item(at: point)?.id
         interaction.hoveredArrivalID = arrivalIndex(at: point).map { ghostRows[$0].id }
+        setShelfTitleHovered(shelfTitleRect?.contains(point) == true)
         updateGrabberHover(at: point)
     }
 
@@ -484,6 +500,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
 
             self.interaction.hoveredItemID = nil
             self.interaction.hoveredArrivalID = nil
+            self.setShelfTitleHovered(false)
             self.setCardHovered(false)
             if self.interaction.isGrabberHovered {
                 self.interaction.isGrabberHovered = false
@@ -729,7 +746,12 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         pressPoint = point
         resetDragState()
         endHoverRest()
+        cancelPendingShelfSwitcher()
         guard !isContextMenuOpen else { return }
+        if shelfTitleRect?.contains(point) == true, !event.modifierFlags.contains(.control) {
+            pressShelfTitle(at: point, clickCount: event.clickCount)
+            return
+        }
         if endsRename, !event.modifierFlags.contains(.control), isBackground(point) { return }
         if tripleClickHides {
             if event.clickCount >= 3 {
@@ -1297,6 +1319,64 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         onShelfDragMoved?()
     }
 
+    // MARK: Shelf name
+
+    /// Where the shelf's name is drawn and clicked, or nil while the card has none.
+    private var shelfTitleRect: NSRect? {
+        interaction.shelfTitle.map {
+            RowMetrics.shelfTitleRect(
+                name: $0.name,
+                cardWidth: bounds.width,
+                top: RowMetrics.grabberZoneHeight * interaction.grabberRevealProgress
+            )
+        }
+    }
+
+    private func setShelfTitleHovered(_ hovered: Bool) {
+        guard interaction.isShelfTitleHovered != hovered else { return }
+        interaction.isShelfTitleHovered = hovered
+    }
+
+    /// One click opens the list of shelves, two rename. Only a name that can be renamed has
+    /// to wait for the second click; its arrow never does.
+    private func pressShelfTitle(at point: NSPoint, clickCount: Int) {
+        onCardInteraction?()
+        interaction.clearSelection()
+        guard let rect = shelfTitleRect, interaction.shelfTitle?.canRename == true else {
+            openShelfSwitcher()
+            return
+        }
+        let arrowMinX = rect.maxX - RowMetrics.shelfTitlePadding
+            - RowMetrics.shelfTitleArrowWidth - RowMetrics.shelfTitleArrowSpacing
+        if clickCount > 1 {
+            onRenameShelfRequested?()
+        } else if point.x >= arrowMinX {
+            openShelfSwitcher()
+        } else {
+            // Not a Task: the main queue would stand still while the menu is open.
+            perform(
+                #selector(openShelfSwitcher),
+                with: nil,
+                afterDelay: min(NSEvent.doubleClickInterval, 0.25)
+            )
+        }
+    }
+
+    private func cancelPendingShelfSwitcher() {
+        NSObject.cancelPreviousPerformRequests(
+            withTarget: self,
+            selector: #selector(openShelfSwitcher),
+            object: nil
+        )
+    }
+
+    @objc private func openShelfSwitcher() {
+        guard !isContextMenuOpen, renameField == nil, window?.isVisible == true,
+              let rect = shelfTitleRect, let menu = makeShelfSwitcherMenu?() else { return }
+        menu.delegate = self
+        presentMenu(menu, NSPoint(x: rect.minX, y: rect.maxY + 4))
+    }
+
     // MARK: Unclaimed presses
 
     /// A press on inert background is declined by `hitTest` and lands on the drop view
@@ -1531,7 +1611,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     /// The grab handle's strip plus a saved shelf's name line, pinned to the window's top.
     private var topStripHeight: CGFloat {
         RowMetrics.grabberZoneHeight * interaction.grabberRevealProgress
-            + interaction.shelfNameHeight
+            + interaction.shelfTitleHeight
     }
 
     /// Distance from the view's top to the row stack's top. The top strip pins
@@ -1781,6 +1861,8 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     /// shelf hides so stale state doesn't carry into the next reveal).
     func resetInteraction() {
         finishRename(commit: true)
+        cancelPendingShelfSwitcher()
+        setShelfTitleHovered(false)
         interaction.hoveredItemID = nil
         interaction.hoveredArrivalID = nil
         interaction.isGrabberHovered = false
@@ -1797,9 +1879,10 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     }
 
     /// Let go of everything that refers to the rows on screen, which are about to be
-    /// replaced by another shelf's. `name` is nil for the normal shelf.
-    func prepareForShelfSwitch(to name: String?) {
+    /// replaced by another shelf's.
+    func prepareForShelfSwitch() {
         finishRename(commit: true)
+        cancelPendingShelfSwitcher()
         quickLook.close()
         interaction.hoveredItemID = nil
         interaction.clearSelection()
@@ -1810,7 +1893,6 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         menuTransformItems = []
         resetDragState()
         thumbnails.forgetFailures()
-        interaction.shelfName = name
     }
 
     // MARK: - Context menu (AppKit; reliable while the panel is non-key)
@@ -2211,7 +2293,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
               store.items.contains(where: { $0.id == item.id }),
               canRenameInline(item),
               let frame = renameFieldFrame(for: item),
-              let panel = window as? ShelfPanel,
+              window is ShelfPanel,
               let original = item.metadata.backingFileNames.first
         else { return }
 
@@ -2219,8 +2301,63 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
             originalFilename: original,
             suggestedFilename: smartNames.suggestion(for: item.id)?.suggestedFilename
         )
+        interaction.renamingItemID = item.id
+        interaction.clearSelection()
+        edit(text, in: frame, font: renameFont, selecting: ShelfRenamePolicy.stemRange(of: text)) {
+            [weak self] in self?.onRenameItem?(item, $0)
+        }
+        PerchLog.action("started renaming an item")
+    }
+
+    /// Edit the shelf's name where it stands. False when the card isn't showing.
+    func beginShelfRename() -> Bool {
+        guard renameField == nil, window is ShelfPanel, window?.isVisible == true,
+              let title = interaction.shelfTitle, title.canRename,
+              let frame = shelfRenameFieldFrame
+        else { return false }
+        interaction.isRenamingShelf = true
+        edit(
+            title.name,
+            in: frame,
+            font: RowMetrics.shelfTitleFont,
+            alignment: .center,
+            selecting: NSRange(location: 0, length: (title.name as NSString).length)
+        ) { [weak self] in self?.onRenameShelf?($0) }
+        PerchLog.action("started renaming a shelf")
+        return true
+    }
+
+    private var shelfRenameFieldFrame: NSRect? {
+        guard let title = shelfTitleRect else { return nil }
+        let font = RowMetrics.shelfTitleFont
+        let width = min(max(title.width, 140), bounds.width - RowMetrics.shelfTitleMargin * 2)
+        let height = ceil(font.ascender - font.descender + font.leading) + 2
+        return NSRect(
+            x: bounds.midX - width / 2,
+            y: title.midY - height / 2,
+            width: width,
+            height: height
+        )
+    }
+
+    /// The card can still resize under the field, as when the grab handle folds away.
+    private func keepShelfRenameFieldInPlace() {
+        guard interaction.isRenamingShelf, let frame = shelfRenameFieldFrame else { return }
+        renameField?.frame = frame
+    }
+
+    private func edit(
+        _ text: String,
+        in frame: NSRect,
+        font: NSFont,
+        alignment: NSTextAlignment = .natural,
+        selecting selection: NSRange,
+        commit: @escaping (String) -> Void
+    ) {
+        guard let panel = window as? ShelfPanel else { return }
         let field = NSTextField(string: text)
-        field.font = renameFont
+        field.font = font
+        field.alignment = alignment
         field.isBezeled = false
         field.isBordered = false
         field.drawsBackground = true
@@ -2235,9 +2372,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         addSubview(field)
 
         renameField = field
-        renamingItem = item
-        interaction.renamingItemID = item.id
-        interaction.clearSelection()
+        commitRename = commit
 
         let frontmost = NSWorkspace.shared.frontmostApplication
         // Not `NSApp.isActive`: it can already be true here for the click that got us here.
@@ -2246,7 +2381,7 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKey()
         panel.makeFirstResponder(field)
-        field.currentEditor()?.selectedRange = ShelfRenamePolicy.stemRange(of: text)
+        field.currentEditor()?.selectedRange = selection
         renameResignObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification,
             object: panel,
@@ -2256,13 +2391,13 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
                 self?.finishRename(commit: true)
             }
         }
-        PerchLog.action("started renaming an item")
     }
 
     private func finishRename(commit: Bool) {
-        guard let field = renameField, let item = renamingItem else { return }
+        guard let field = renameField else { return }
+        let save = commitRename
         renameField = nil
-        renamingItem = nil
+        commitRename = nil
         if let renameResignObserver {
             NotificationCenter.default.removeObserver(renameResignObserver)
         }
@@ -2273,9 +2408,10 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         field.abortEditing()
         field.removeFromSuperview()
         interaction.renamingItemID = nil
+        interaction.isRenamingShelf = false
         (window as? ShelfPanel)?.allowsKeyForEditing = false
         if commit {
-            onRenameItem?(item, text)
+            save?(text)
         }
         // Clicking into another app ends the rename too; that app keeps the focus.
         if NSApp.isActive, let previous = appActiveBeforeRename {

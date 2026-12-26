@@ -2,6 +2,33 @@ import XCTest
 @testable import Perch
 
 final class RowMetricsTests: XCTestCase {
+    func testTheShelfNameHugsItsTextAndStaysInsideTheCard() {
+        let short = RowMetrics.shelfTitleRect(name: "Taxes", cardWidth: 300, top: 16)
+        let long = RowMetrics.shelfTitleRect(name: "College applications", cardWidth: 300, top: 16)
+        let cramped = RowMetrics.shelfTitleRect(name: "College applications", cardWidth: 80, top: 0)
+
+        XCTAssertLessThan(short.width, long.width)
+        XCTAssertEqual(short.midX, 150, accuracy: 0.01)
+        XCTAssertGreaterThanOrEqual(short.minY, 16)
+        XCTAssertLessThanOrEqual(short.maxY, 16 + RowMetrics.shelfTitleHeight)
+        XCTAssertGreaterThan(cramped.minX, 0)
+        XCTAssertLessThan(cramped.maxX, 80)
+    }
+
+    func testTheCardIsWideEnoughForTheShelfNameUpToALimit() {
+        let name = "Normal Shelf"
+        let width = RowMetrics.minimumCardWidth(shelfTitle: name)
+        let roomy = RowMetrics.shelfTitleRect(name: name, cardWidth: 1000, top: 0).width
+
+        XCTAssertGreaterThanOrEqual(
+            RowMetrics.shelfTitleRect(name: name, cardWidth: width, top: 0).width, roomy
+        )
+        XCTAssertEqual(RowMetrics.minimumCardWidth(shelfTitle: nil), 0)
+        XCTAssertLessThanOrEqual(
+            RowMetrics.minimumCardWidth(shelfTitle: String(repeating: "long name ", count: 30)), 180
+        )
+    }
+
     func testLabeledRowsHugTheirTitleAndStayInsideTheLane() {
         let theme = ShelfTheme.resolve(.glass)
         let maximumWidth: CGFloat = 400

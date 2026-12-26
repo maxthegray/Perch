@@ -18,6 +18,8 @@ enum ShelfHitTestPolicy {
         var isOverRow = false
         var isOverGhostRow = false
         var isOverGrabHandle = false
+        /// The shelf's name, which opens the list of shelves.
+        var isOverShelfTitle = false
         /// A row's ✕ / file-it button, whose hit rect is deliberately larger than the glyph.
         var isOverTrailingButton = false
         /// Control-drag moves the whole card from anywhere on it (the alternative to the
@@ -48,6 +50,7 @@ enum ShelfHitTestPolicy {
         return targets.isOverRow
             || targets.isOverGhostRow
             || targets.isOverGrabHandle
+            || targets.isOverShelfTitle
             || targets.isOverTrailingButton
             || targets.shelfDragModifierHeld
             || targets.isContextClick

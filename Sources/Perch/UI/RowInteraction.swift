@@ -126,9 +126,11 @@ final class RowInteractionState: ObservableObject {
     /// whole-card drags are refused until it's unlocked or closed.
     @Published var isLockedInPlace = false
 
-    /// The open saved shelf's name, drawn above the rows. Nil on the normal shelf.
-    @Published var shelfName: String?
-    var shelfNameHeight: CGFloat { shelfName == nil ? 0 : RowMetrics.shelfNameHeight }
+    /// The open shelf's name, drawn above the rows. Nil until a shelf has been saved.
+    @Published var shelfTitle: ShelfTitle?
+    @Published var isShelfTitleHovered = false
+    @Published var isRenamingShelf = false
+    var shelfTitleHeight: CGFloat { shelfTitle == nil ? 0 : RowMetrics.shelfTitleHeight }
 
     /// What the modifier currently held over the card would do, shown as motion.
     @Published var modifierHint: ModifierHint = .none
@@ -256,9 +258,37 @@ enum RowMetrics {
     /// items. Part of the row-geometry contract: the SwiftUI layout, the AppKit hit
     /// math, and the controller's height estimate all include it.
     static let grabberZoneHeight: CGFloat = 16
-    /// The saved shelf's name line, below the grab-handle strip. Part of the same
-    /// row-geometry contract.
-    static let shelfNameHeight: CGFloat = 20
+    /// The shelf's name line, below the grab-handle strip. Part of the same row-geometry
+    /// contract.
+    static let shelfTitleHeight: CGFloat = 20
+    /// The clickable name: its text, then a small arrow.
+    static let shelfTitlePillHeight: CGFloat = 18
+    static let shelfTitlePadding: CGFloat = 7
+    static let shelfTitleMargin: CGFloat = 6
+    static let shelfTitleArrowSpacing: CGFloat = 3
+    static let shelfTitleArrowWidth: CGFloat = 9
+    static let shelfTitleFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+
+    static func shelfTitleWidth(_ name: String) -> CGFloat {
+        ceil((name as NSString).size(withAttributes: [.font: shelfTitleFont]).width) + 1
+            + shelfTitleArrowSpacing + shelfTitleArrowWidth + shelfTitlePadding * 2
+    }
+
+    /// Where the name sits on a card, `top` being the bottom of the grab-handle strip.
+    static func shelfTitleRect(name: String, cardWidth: CGFloat, top: CGFloat) -> NSRect {
+        let width = max(0, min(shelfTitleWidth(name), cardWidth - shelfTitleMargin * 2))
+        return NSRect(
+            x: (cardWidth - width) / 2,
+            y: top + shelfTitleHeight - shelfTitlePillHeight,
+            width: width,
+            height: shelfTitlePillHeight
+        )
+    }
+
+    /// Room for the name on a card whose rows need less. Long names truncate instead.
+    static func minimumCardWidth(shelfTitle name: String?) -> CGFloat {
+        name.map { min(180, shelfTitleWidth($0) + shelfTitleMargin * 2) } ?? 0
+    }
     /// Size of the grabber capsule itself, centered in the zone.
     static let grabberWidth: CGFloat = 36
     static let grabberHeight: CGFloat = 5

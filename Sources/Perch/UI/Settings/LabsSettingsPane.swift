@@ -83,7 +83,7 @@ struct ShelfExperimentsSection: View {
             }
             Toggle(isOn: $savedShelves) {
                 Text("Saved shelves")
-                Text("Set a full shelf aside and come back to it later, from Shelves in the shelf’s right-click menu.")
+                Text("Set a full shelf aside with Shelves in its right-click menu. Then click the name at the top of the shelf to switch.")
             }
         }
     }

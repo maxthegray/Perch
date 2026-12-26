@@ -26,6 +26,7 @@ final class ShelfHitTestPolicyTests: XCTestCase {
             ("row", { $0.isOverRow = true }),
             ("ghost row", { $0.isOverGhostRow = true }),
             ("grab handle", { $0.isOverGrabHandle = true }),
+            ("shelf name", { $0.isOverShelfTitle = true }),
             ("trailing button", { $0.isOverTrailingButton = true }),
             ("control-drag", { $0.shelfDragModifierHeld = true }),
             ("context click", { $0.isContextClick = true }),

@@ -246,15 +246,15 @@ struct ShelfContentView: View {
         // The content below therefore retains a constant height and screen position.
         let grabberProgress = min(max(interaction.grabberRevealProgress, 0), 1)
         let grabberHeight = RowMetrics.grabberZoneHeight * grabberProgress
-        let topStripHeight = grabberHeight + interaction.shelfNameHeight
+        let topStripHeight = grabberHeight + interaction.shelfTitleHeight
         VStack(spacing: 0) {
             grabber
                 .opacity(grabberProgress)
                 .offset(y: (1 - grabberProgress) * 7)
                 .frame(height: grabberHeight, alignment: .bottom)
                 .clipped()
-            if let name = interaction.shelfName {
-                shelfNameLine(name)
+            if let title = interaction.shelfTitle {
+                shelfTitleLine(title.name)
             }
             if store.items.isEmpty && interaction.transformPlaceholders.isEmpty {
                 Group {
@@ -742,15 +742,29 @@ struct ShelfContentView: View {
             .animation(.easeOut(duration: 0.14), value: interaction.isGrabberHovered)
     }
 
-    private func shelfNameLine(_ name: String) -> some View {
-        Text(name)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.85)
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity)
-            .frame(height: RowMetrics.shelfNameHeight, alignment: .bottom)
+    /// AppKit handles the clicks, so this must fill `RowMetrics.shelfTitleRect`.
+    private func shelfTitleLine(_ name: String) -> some View {
+        HStack(spacing: RowMetrics.shelfTitleArrowSpacing) {
+            Text(name)
+                .font(Font(RowMetrics.shelfTitleFont))
+                .lineLimit(1)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 7.5, weight: .bold))
+                .frame(width: RowMetrics.shelfTitleArrowWidth)
+        }
+        .foregroundStyle(interaction.isShelfTitleHovered ? .primary : .secondary)
+        .padding(.horizontal, RowMetrics.shelfTitlePadding)
+        .frame(maxWidth: RowMetrics.shelfTitleWidth(name))
+        .frame(height: RowMetrics.shelfTitlePillHeight)
+        .background(
+            Capsule(style: .continuous)
+                .fill(Color.primary.opacity(interaction.isShelfTitleHovered ? 0.1 : 0))
+        )
+        .opacity(interaction.isRenamingShelf ? 0 : 1)
+        .animation(.easeOut(duration: 0.14), value: interaction.isShelfTitleHovered)
+        .padding(.horizontal, RowMetrics.shelfTitleMargin)
+        .frame(maxWidth: .infinity)
+        .frame(height: RowMetrics.shelfTitleHeight, alignment: .bottom)
     }
 
     /// Reports the content's natural height up to the controller via a preference. The
