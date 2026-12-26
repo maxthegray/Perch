@@ -25,34 +25,43 @@ struct ReleaseNote: Decodable, Equatable {
 }
 
 /// A `MAJOR.MINOR.PATCH` version that can be ordered, so "everything since the version
-/// you last saw" is a comparison rather than string matching.
+/// you last saw" is a comparison rather than string matching. `1.13.0-beta.2` comes after
+/// `1.13.0-beta.1` and before `1.13.0`.
 struct SemanticVersion: Comparable, Hashable, CustomStringConvertible {
     let major: Int
     let minor: Int
     let patch: Int
+    let beta: Int?
 
-    init(major: Int, minor: Int, patch: Int) {
+    init(major: Int, minor: Int, patch: Int, beta: Int? = nil) {
         self.major = major
         self.minor = minor
         self.patch = patch
+        self.beta = beta
     }
 
-    /// Parses `1.2.3`. Anything else — a build tag, an empty string, the "Development"
+    /// Parses `1.2.3` and `1.2.3-beta.4`. Anything else — a build tag, an empty string, the "Development"
     /// placeholder an unbundled binary reports — is not a version and is refused, because
     /// guessing one would silently show or hide the wrong notes.
     init?(_ string: String) {
-        let parts = string.split(separator: ".", omittingEmptySubsequences: false)
+        let halves = string.components(separatedBy: "-beta.")
+        guard halves.count <= 2 else { return nil }
+        let beta = halves.count == 2 ? Int(halves[1]) : nil
+        guard halves.count == 1 || (beta ?? 0) > 0 else { return nil }
+        let parts = halves[0].split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3 else { return nil }
         guard let major = Int(parts[0]), let minor = Int(parts[1]), let patch = Int(parts[2]),
               major >= 0, minor >= 0, patch >= 0
         else { return nil }
-        self.init(major: major, minor: minor, patch: patch)
+        self.init(major: major, minor: minor, patch: patch, beta: beta)
     }
 
-    var description: String { "\(major).\(minor).\(patch)" }
+    var description: String {
+        "\(major).\(minor).\(patch)" + (beta.map { "-beta.\($0)" } ?? "")
+    }
 
     static func < (lhs: SemanticVersion, rhs: SemanticVersion) -> Bool {
-        (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
+        (lhs.major, lhs.minor, lhs.patch, lhs.beta ?? .max) < (rhs.major, rhs.minor, rhs.patch, rhs.beta ?? .max)
     }
 }
 

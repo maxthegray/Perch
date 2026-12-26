@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsChangeLog: SettingsChangeLog?
     private var welcome: WelcomeWindowController?
     private var whatsNew: WhatsNewWindowController?
+    private var betaInvitation: BetaInvitationWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Resolved first, before anything below constructs a store that writes defaults
@@ -22,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.onShowWelcome = { [weak self] in self?.presentWelcomeAgain() }
             controller.start()
             begin(firstRun, with: controller)
+            // One window at a time.
+            if whatsNew == nil { inviteToBetasIfDue(on: firstRun) }
             // Start Sparkle's background update checks.
             Updater.shared.start()
         } catch {
@@ -109,9 +112,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Released on the next pass for the same reason the welcome window is:
             // dropping the last reference from inside its own callback would deallocate
             // the closure still running.
-            DispatchQueue.main.async { self?.whatsNew = nil }
+            DispatchQueue.main.async {
+                self?.whatsNew = nil
+                self?.inviteToBetasIfDue(on: .none)
+            }
         }
         whatsNew.show()
+    }
+
+    @MainActor
+    private func inviteToBetasIfDue(on launch: FirstRunExperience.Decision) {
+        guard betaInvitation == nil, BetaInvitation.isDue(on: launch) else { return }
+        let invitation = BetaInvitationWindowController()
+        betaInvitation = invitation
+        invitation.onAnswer = { [weak self] isTester in
+            BetaInvitation.answer(isTester)
+            if isTester { Updater.shared.channelsChanged() }
+            DispatchQueue.main.async { self?.betaInvitation = nil }
+        }
+        invitation.show()
     }
 
     /// Show an existing install the welcome window again, seeded with everything it

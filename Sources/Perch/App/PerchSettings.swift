@@ -135,6 +135,9 @@ enum PerchSettings {
     /// The newest version the updater has found, kept after the user declines it so the
     /// shelf menu can offer it until it is installed.
     static let availableUpdateVersion = "Perch.AvailableUpdateVersion"
+    /// Whether this is a beta tester, whom the updater also offers beta versions.
+    static let takesBetaUpdates = "Perch.TakesBetaUpdates"
+    static let askedAboutBetaUpdates = "Perch.AskedAboutBetaUpdates"
     /// How many times the shelf has been dragged, capped where the move reminder retires.
     static let shelfMoveCount = "Perch.ShelfMoveCount"
 

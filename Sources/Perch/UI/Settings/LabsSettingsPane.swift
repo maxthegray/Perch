@@ -10,11 +10,26 @@ struct LabsSettingsPane: View {
 
     var body: some View {
         Form {
+            BetaTesterSection()
             ShelfExperimentsSection(themeStore: themeStore)
             SmartPerchSettingsSections(smartPerch: smartPerch, onShowData: onShowData)
             ReturnToRegularPerchSection(themeStore: themeStore, smartPerch: smartPerch)
         }
         .formStyle(.grouped)
+    }
+}
+
+struct BetaTesterSection: View {
+    @AppStorage(PerchSettings.takesBetaUpdates) private var takesBetaUpdates = false
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $takesBetaUpdates) {
+                Text("Beta tester")
+                Text("Get new versions early. They can have bugs.")
+            }
+            .onChange(of: takesBetaUpdates) { Updater.shared.channelsChanged() }
+        }
     }
 }
 
@@ -32,7 +47,7 @@ struct ReturnToRegularPerchSection: View {
                 confirming = true
             } label: {
                 Text("Return to Regular Perch")
-                Text("Turns off every Labs feature, deletes Smart Perch’s data, and hides Labs. Shelf items are not affected.")
+                Text("Turns off beta updates and every Labs feature, deletes Smart Perch’s data, and hides Labs. Shelf items are not affected.")
             }
             .disabled(smartPerch.isRemoving || smartPerch.isTransitioning)
         }
@@ -41,11 +56,12 @@ struct ReturnToRegularPerchSection: View {
                 Task {
                     guard await smartPerch.removeData() else { return }
                     LabsAccess.lock()
+                    Updater.shared.channelsChanged()
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every Labs feature turns off and Smart Perch’s database is deleted from this Mac. Triple-click “Made by” in General to bring Labs back.")
+            Text("Beta updates and every Labs feature turn off, and Smart Perch’s database is deleted from this Mac. Click “Made by” in General five times to bring Labs back.")
         }
     }
 }

@@ -35,14 +35,32 @@ final class Updater {
     var availableUpdate: SemanticVersion? {
         Self.pendingUpdate(
             found: UserDefaults.standard.string(forKey: PerchSettings.availableUpdateVersion),
-            running: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+            running: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+            takesBetas: UserDefaults.standard.bool(forKey: PerchSettings.takesBetaUpdates)
         )
     }
 
-    nonisolated static func pendingUpdate(found: String?, running: String?) -> SemanticVersion? {
+    /// Betas sit in the same feed as releases, marked with this channel.
+    nonisolated static func allowedChannels(in defaults: UserDefaults = .standard) -> Set<String> {
+        defaults.bool(forKey: PerchSettings.takesBetaUpdates) ? ["beta"] : []
+    }
+
+    /// Call after someone starts or stops being a beta tester. A beta that is already out is offered right away.
+    func channelsChanged() {
+        if Self.allowedChannels().isEmpty {
+            updater.resetUpdateCycleAfterShortDelay()
+        } else {
+            updater.checkForUpdatesInBackground()
+        }
+    }
+
+    nonisolated static func pendingUpdate(
+        found: String?, running: String?, takesBetas: Bool = false
+    ) -> SemanticVersion? {
         guard let found = found.flatMap(SemanticVersion.init),
               let running = running.flatMap(SemanticVersion.init),
-              found > running
+              found > running,
+              takesBetas || found.beta == nil
         else { return nil }
         return found
     }
@@ -60,6 +78,10 @@ final class Updater {
 
 /// Remembers what each update check found, so a declined update stays offered.
 private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
+    func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        Updater.allowedChannels()
+    }
+
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         UserDefaults.standard.set(item.displayVersionString, forKey: PerchSettings.availableUpdateVersion)
     }

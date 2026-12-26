@@ -3,29 +3,28 @@
 # Cut a new Perch release in one command: bump the version, build + Developer ID
 # sign, notarize, staple, zip, publish a GitHub Release, and update the appcast.
 #
-#   ./Scripts/release.sh 0.2.0
+#   ./Scripts/release.sh 0.2.0          from main, everyone gets it
+#   ./Scripts/release.sh 0.3.0-beta.1   from beta, only beta testers get it
 #
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="${1:?usage: release.sh <version>   e.g. ./Scripts/release.sh 0.2.0}"
-if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "error: version must be MAJOR.MINOR.PATCH"
-  exit 1
-fi
+BUILD="$(python3 Scripts/appcast.py build "${VERSION}")"
+case "${VERSION}" in
+  *-beta.*) IS_BETA=true; TARGET_BRANCH="beta"; OTHER_BRANCH="main" ;;
+  *) IS_BETA=false; TARGET_BRANCH="main"; OTHER_BRANCH="beta" ;;
+esac
 
-IFS=. read -r VERSION_MAJOR VERSION_MINOR VERSION_PATCH <<< "${VERSION}"
-BUILD=$((10#${VERSION_MAJOR} * 1000000 + 10#${VERSION_MINOR} * 10000 + 10#${VERSION_PATCH} * 10))
 TAG="v${VERSION}"
 ZIP="/tmp/Perch.zip"
 NOTARY_ZIP="/tmp/Perch-notary.zip"
 ASSET_NAME="Perch.zip"
-TARGET_BRANCH="main"
 RELEASE_TITLE="Perch ${VERSION}"
 
 CURRENT_BRANCH="$(git branch --show-current)"
 if [ "${CURRENT_BRANCH}" != "${TARGET_BRANCH}" ]; then
-  echo "error: releases must be cut from ${TARGET_BRANCH}, not ${CURRENT_BRANCH}"
+  echo "error: ${VERSION} must be cut from ${TARGET_BRANCH}, not ${CURRENT_BRANCH}"
   exit 1
 fi
 if [ -n "$(git status --porcelain)" ]; then
@@ -37,7 +36,34 @@ if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
   exit 1
 fi
 
+WORK_DIR="$(mktemp -d /tmp/Perch-release.XXXXXX)"
+cleanup() {
+  rm -rf "${WORK_DIR}"
+  git worktree prune
+  if [ "${IS_BETA}" = true ]; then git checkout --quiet -- Resources/Info.plist; fi
+}
+trap cleanup EXIT
+
+git fetch --quiet origin || [ "${PERCH_SKIP_CI_CHECK:-0}" = "1" ]
+
+# Every copy of Perch reads the feed on main, whichever branch a version comes from.
 APPCAST="appcast.xml"
+git show "origin/main:${APPCAST}" > "${WORK_DIR}/${APPCAST}"
+python3 Scripts/appcast.py check "${VERSION}" --feed "${WORK_DIR}/${APPCAST}"
+
+# Beta testers get both kinds, so each has to contain the other's work: a beta the last
+# release, and a finished version its last beta.
+if [ "${IS_BETA}" = true ]; then
+  NEEDED_TAG="$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-beta.*' origin/main)"
+else
+  NEEDED_TAG="$(git tag --list "${TAG}-beta.*" | tail -1)"
+fi
+if [ -n "${NEEDED_TAG}" ] && ! git merge-base --is-ancestor "${NEEDED_TAG}" HEAD; then
+  echo "error: ${TARGET_BRANCH} does not have everything in ${NEEDED_TAG}."
+  echo "       Merge ${OTHER_BRANCH} into ${TARGET_BRANCH} first."
+  exit 1
+fi
+
 DOWNLOAD_URL="https://github.com/maxthegray/Perch/releases/download/${TAG}/${ASSET_NAME}"
 NOTARY_PROFILE="${PERCH_NOTARY_PROFILE:-PerchNotary}"
 
@@ -61,10 +87,9 @@ if [ "${PERCH_SKIP_CI_CHECK:-0}" = "1" ]; then
   echo "WARNING: skipping the CI check at your request — nothing has verified this commit"
 else
   HEAD_SHA="$(git rev-parse HEAD)"
-  git fetch --quiet origin "${TARGET_BRANCH}"
   if [ "$(git rev-parse "origin/${TARGET_BRANCH}")" != "${HEAD_SHA}" ]; then
     echo "error: origin/${TARGET_BRANCH} does not point at HEAD (${HEAD_SHA:0:7})."
-    echo "       Push first, so CI runs on the commit this release would publish."
+    echo "       Pull and push first, so CI runs on the commit this release would publish."
     exit 1
   fi
 
@@ -149,55 +174,47 @@ create_release_zip "${ZIP}"
 
 # Validate what users actually receive: extract with the system unzip tool and
 # re-run signature, ticket, and Gatekeeper checks on that extracted bundle.
-VERIFY_DIR="$(mktemp -d /tmp/Perch-release-verify.XXXXXX)"
-trap 'rm -rf "${VERIFY_DIR}"' EXIT
+VERIFY_DIR="${WORK_DIR}/verify"
+mkdir "${VERIFY_DIR}"
 /usr/bin/unzip -q "${ZIP}" -d "${VERIFY_DIR}"
 codesign --verify --deep --strict --verbose=2 "${VERIFY_DIR}/Perch.app"
 xcrun stapler validate "${VERIFY_DIR}/Perch.app"
 spctl --assess --type execute --verbose=4 "${VERIFY_DIR}/Perch.app"
-rm -rf "${VERIFY_DIR}"
-trap - EXIT
 
 SHA="$(shasum -a 256 "${ZIP}" | awk '{print $1}')"
 echo "sha256: ${SHA}"
 
-# 5. Sign the final ZIP with Sparkle's EdDSA key and regenerate the appcast.
+# 5. Sign the final ZIP with Sparkle's EdDSA key and add it to the appcast.
 SIG_ATTRS="$(${SIGN_UPDATE} "${ZIP}")"   # sparkle:edSignature="..." length="..."
 PUBDATE="$(LC_ALL=C date -u +"%a, %d %b %Y %H:%M:%S +0000")"
-cat > "${APPCAST}" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-  <channel>
-    <title>Perch</title>
-    <link>${DOWNLOAD_URL}</link>
-    <description>Auto-update feed for Perch.</description>
-    <language>en</language>
-    <item>
-      <title>Version ${VERSION}</title>
-      <description><![CDATA[
-${NOTES_HTML}
-      ]]></description>
-      <sparkle:fullReleaseNotesLink>https://github.com/maxthegray/Perch/releases</sparkle:fullReleaseNotesLink>
-      <pubDate>${PUBDATE}</pubDate>
-      <sparkle:version>${BUILD}</sparkle:version>
-      <sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="${DOWNLOAD_URL}" ${SIG_ATTRS} type="application/octet-stream" />
-    </item>
-  </channel>
-</rss>
-EOF
+
+# A beta changes nothing on main but the feed. Its version stays out of Info.plist on beta,
+# where it would conflict with main's whenever the two merge.
+FEED_CHECKOUT="."
+if [ "${IS_BETA}" = true ]; then
+  FEED_CHECKOUT="${WORK_DIR}/main"
+  git fetch --quiet origin main
+  git worktree add --quiet --detach "${FEED_CHECKOUT}" origin/main
+fi
+python3 Scripts/appcast.py publish "${VERSION}" \
+  --feed "${FEED_CHECKOUT}/${APPCAST}" \
+  --url "${DOWNLOAD_URL}" \
+  --signature "${SIG_ATTRS}" \
+  --date "${PUBDATE}" \
+  --notes "${NOTES_HTML}"
 
 # 6. Commit release metadata before publishing so the appcast exists on main.
-git add Resources/Info.plist "${APPCAST}"
-git commit -m "Release ${TAG}"
-git push origin HEAD
+git -C "${FEED_CHECKOUT}" add Resources/Info.plist "${APPCAST}"
+git -C "${FEED_CHECKOUT}" commit -m "Release ${TAG}"
+git -C "${FEED_CHECKOUT}" push origin HEAD:main
 
-# 7. Publish the notarized, stapled archive.
+# 7. Publish the notarized, stapled archive. GitHub never calls a prerelease the latest
+# release, so the README's download link stays on the version everyone gets.
 gh release create "${TAG}" "${ZIP}" \
   --repo maxthegray/Perch \
-  --target "${TARGET_BRANCH}" \
+  --target "$(git rev-parse HEAD)" \
   --title "${RELEASE_TITLE}" \
+  --prerelease="${IS_BETA}" \
   --notes "${NOTES_MARKDOWN}"
 
 echo "Released ${TAG}."
