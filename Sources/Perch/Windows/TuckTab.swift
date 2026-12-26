@@ -32,7 +32,7 @@ final class TuckTab: NSPanel {
         hidesOnDeactivate = false
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false
         animationBehavior = .none
         // `ShelfController` watches for the pointer reaching the wall, here included.
         acceptsMouseMovedEvents = true
@@ -142,9 +142,6 @@ private final class TuckTabView: NSView {
         let body = NSBezierPath(roundedRect: shape, xRadius: radius, yRadius: radius)
         theme.solidColor.setFill()
         body.fill()
-        let outline = NSBezierPath(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-        NSColor.labelColor.withAlphaComponent(0.16).setStroke()
-        outline.stroke()
 
         let thickness: CGFloat = 2.5, long: CGFloat = 26
         let size = edge == .notch ? NSSize(width: long, height: thickness) : NSSize(width: thickness, height: long)

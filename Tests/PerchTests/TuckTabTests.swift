@@ -71,6 +71,22 @@ final class TuckTabTests: XCTestCase {
         XCTAssertFalse(strip.tuckTab.ignoresMouseEvents)
     }
 
+    func testHasNoOutline() throws {
+        let tab = makeTab()
+        // The system draws a thin rim around a window along with its shadow.
+        XCTAssertFalse(tab.hasShadow)
+
+        let view = try XCTUnwrap(tab.contentView)
+        let picture = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: picture)
+        let row = picture.pixelsHigh / 5
+        let inside = try XCTUnwrap(picture.colorAt(x: picture.pixelsWide / 2, y: row))
+        XCTAssertEqual(inside.alphaComponent, 1, accuracy: 0.01)
+        for x in [0, picture.pixelsWide - 1] {
+            XCTAssertEqual(picture.colorAt(x: x, y: row), inside)
+        }
+    }
+
     private func makeTab() -> TuckTab {
         TuckTab(
             edge: .left, strip: NSRect(x: -20_000, y: -20_000, width: 22, height: 360), level: .floating,
