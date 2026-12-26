@@ -33,6 +33,7 @@ final class BetaInvitationTests: XCTestCase {
         XCTAssertEqual(Updater.allowedChannels(in: defaults), ["beta"])
         XCTAssertTrue(defaults.bool(forKey: PerchSettings.labsUnlocked))
         XCTAssertFalse(defaults.bool(forKey: PerchSettings.smartPerchEnabled))
+        XCTAssertFalse(defaults.bool(forKey: PerchSettings.showsSmartPerch), "nobody should wonder what it collects")
         for key in LabsAccess.featureKeys where key != PerchSettings.takesBetaUpdates {
             XCTAssertFalse(defaults.bool(forKey: key), key)
         }

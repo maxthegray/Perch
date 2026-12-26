@@ -98,6 +98,8 @@ enum PerchSettings {
 
     /// Whether the Labs pane is visible. Off until the user asks for it.
     static let labsUnlocked = "Perch.LabsUnlocked"
+    /// Whether Labs includes Smart Perch. Beta testers get Labs without it.
+    static let showsSmartPerch = "Perch.ShowsSmartPerch"
 
     // MARK: - Clipboard
 

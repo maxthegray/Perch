@@ -37,9 +37,11 @@ final class SmartPerchCoordinator: ObservableObject {
     func bootstrap() {
         guard SmartPerchSettings.isEnabled else {
             setPresentationEnabled(false)
+            // Whoever had it on before needs the button that deletes what it collected.
+            if FileManager.default.fileExists(atPath: databaseURL.path) { LabsAccess.showSmartPerch() }
             return
         }
-        LabsAccess.unlock()
+        LabsAccess.open(.smartPerch)
         activate(loadExistingState: false)
     }
 
@@ -62,7 +64,7 @@ final class SmartPerchCoordinator: ObservableObject {
         UserDefaults.standard.set(enabled, forKey: PerchSettings.smartPerchEnabled)
 
         if enabled {
-            LabsAccess.unlock()
+            LabsAccess.open(.smartPerch)
             activate(loadExistingState: true)
         } else {
             beginDeactivation()

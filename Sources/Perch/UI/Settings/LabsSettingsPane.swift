@@ -7,12 +7,15 @@ struct LabsSettingsPane: View {
     @ObservedObject var smartPerch: SmartPerchCoordinator
     /// Opens the read-only viewer for the database.
     let onShowData: () -> Void
+    @AppStorage(PerchSettings.showsSmartPerch) private var showsSmartPerch = false
 
     var body: some View {
         Form {
             BetaTesterSection()
             ShelfExperimentsSection(themeStore: themeStore)
-            SmartPerchSettingsSections(smartPerch: smartPerch, onShowData: onShowData)
+            if showsSmartPerch {
+                SmartPerchSettingsSections(smartPerch: smartPerch, onShowData: onShowData)
+            }
             ReturnToRegularPerchSection(themeStore: themeStore, smartPerch: smartPerch)
         }
         .formStyle(.grouped)
@@ -39,6 +42,8 @@ struct ReturnToRegularPerchSection: View {
     @ObservedObject var themeStore: ThemeStore
     @ObservedObject var smartPerch: SmartPerchCoordinator
 
+    /// Without it, nothing here mentions data someone never had collected.
+    @AppStorage(PerchSettings.showsSmartPerch) private var showsSmartPerch = false
     @State private var confirming = false
 
     var body: some View {
@@ -48,13 +53,17 @@ struct ReturnToRegularPerchSection: View {
                     confirming = true
                 }
                 .disabled(smartPerch.isRemoving || smartPerch.isTransitioning)
-                Text("Turns off beta updates and every Labs feature, deletes Smart Perch’s data, and hides Labs. Shelf items are not affected.")
+                Text(
+                    showsSmartPerch
+                        ? "Turns off beta updates and every Labs feature, deletes Smart Perch’s data, and hides Labs. Shelf items are not affected."
+                        : "Turns off beta updates and every Labs feature, and hides Labs. Shelf items are not affected."
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .alert("Return to regular Perch?", isPresented: $confirming) {
-            Button("Turn Off and Delete", role: .destructive) {
+            Button(showsSmartPerch ? "Turn Off and Delete" : "Turn Off", role: .destructive) {
                 Task {
                     guard await smartPerch.removeData() else { return }
                     LabsAccess.lock()
@@ -63,7 +72,11 @@ struct ReturnToRegularPerchSection: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Beta updates and every Labs feature turn off, and Smart Perch’s database is deleted from this Mac. Click “Made by” in General five times to bring Labs back.")
+            Text(
+                showsSmartPerch
+                    ? "Beta updates and every Labs feature turn off, and Smart Perch’s database is deleted from this Mac. Click “Made by” in General five times to bring Labs back, or ten times to bring Smart Perch back too."
+                    : "Beta updates and every Labs feature turn off. Click “Made by” in General five times to bring Labs back."
+            )
         }
     }
 }
