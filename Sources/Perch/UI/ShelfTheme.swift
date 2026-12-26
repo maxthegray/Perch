@@ -118,6 +118,17 @@ struct ShelfTheme {
         }
     }
 
+    /// The card's color with nothing showing through, for what sits outside the card.
+    var solidColor: NSColor {
+        let (dark, light): (CGFloat, CGFloat) = style == .glass ? (0.25, 0.90) : (0.24, 0.87)
+        return NSColor(name: nil) { appearance in
+            NSColor(
+                white: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light,
+                alpha: 1
+            )
+        }
+    }
+
     /// Minimal's flat card gray — a shade lighter than `windowBackgroundColor` in both
     /// appearances so the card reads as a surface, not a hole.
     private static let minimalCardGray = NSColor(name: nil) { appearance in

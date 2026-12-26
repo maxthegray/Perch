@@ -51,8 +51,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private weak var shelvedStrip: EdgeStripWindow? {
         didSet {
             if oldValue !== shelvedStrip {
-                oldValue?.showsShelvedIndicator = false
-                shelvedStrip?.showsShelvedIndicator = true
+                oldValue?.showsTuckTab = false
+                shelvedStrip?.showsTuckTab = true
             }
         }
     }
@@ -1762,9 +1762,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             self.cancelOpen()
             self.edgeShelvingGesture.consumeContact()
             if self.shelvedStrip != nil {
-                self.revealProvenance = .used
-                self.reveal(at: target, rememberingAsPreferred: true, slidingFromEdge: true)
-                self.startRetractWatcher()
+                self.untuckShelf(at: target)
             } else {
                 self.shelvedStrip = target
                 self.cancelRetract()
@@ -1774,6 +1772,21 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             }
         }
         return true
+    }
+
+    private func untuckShelf(at strip: EdgeStripWindow) {
+        revealProvenance = .used
+        reveal(at: strip, rememberingAsPreferred: true, slidingFromEdge: true)
+        startRetractWatcher()
+    }
+
+    func edgeStripTuckTabClicked(_ strip: EdgeStripWindow) {
+        guard shelvedStrip === strip else { return }
+        cancelEdgeShelving()
+        cancelOpen()
+        // The pointer may be on the wall, which would tuck the shelf straight back in.
+        edgeShelvingGesture.consumeContact()
+        untuckShelf(at: strip)
     }
 
     // MARK: Move a populated shelf between edges
@@ -3744,7 +3757,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
 
 
     /// Triple-click, or the menu bar icon's Hide Shelf. A docked shelf holding things
-    /// tucks into its edge exactly as holding the pointer there would, lump and all, so
+    /// tucks into its edge exactly as holding the pointer there would, tab and all, so
     /// pushing into the edge brings it back; an empty one just goes.
     /// `popping`: a triple-click pops the card in place instead of sliding it away.
     private func putShelfAway(popping: Bool = false) {
@@ -3766,7 +3779,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         }
         if revealMode == .free {
             // A card that was moved off its edge still holds things, so it tucks into the
-            // nearest edge and leaves the lump there, as a docked one would.
+            // nearest edge and leaves the tab there, as a docked one would.
             let tuckTarget = !store.items.isEmpty && shelvesOnEdgeTouch
                 ? nearestStrip(to: NSPoint(x: panel.frame.midX, y: panel.frame.midY))
                 : nil
