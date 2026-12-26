@@ -2,23 +2,29 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Perch</title>
-    <link>https://github.com/maxthegray/Perch/releases/download/v1.12.6/Perch.zip</link>
+    <link>https://github.com/maxthegray/Perch/releases/download/v1.12.7/Perch.zip</link>
     <description>Auto-update feed for Perch.</description>
     <language>en</language>
     <item>
-      <title>Version 1.12.6</title>
+      <title>Version 1.12.7</title>
       <description><![CDATA[
 <ul>
-  <li><b>Choose how much clipboard history to keep</b><br>Pick 10 to 1000 clips under Clipboard settings. Lowering it removes the oldest clips right away.</li>
-  <li><b>Big shelves lie flat at the notch by default</b><br>With the Notch edge on, Tall and Full now spread across the top of the screen. If you prefer the vertical shape, turn on Big avi rotation in Shelf settings.</li>
+  <li><b>Choose how much you see Perch</b><br>Pick A lot, A little or Only when I use it in Behavior settings. Dragging a file and new downloads still open the shelf.</li>
+  <li><b>Show or hide the shelf with ⌃⌥P</b><br>It works in every app. Change it or turn it off in Behavior settings.</li>
+  <li><b>A tab you can click</b><br>A tucked-away shelf now leaves a solid tab at the edge. Click it to bring the shelf back.</li>
+  <li><b>Move things between the clipboard and the shelf</b><br>Pin a clip in Perch Clipboard to put it on the shelf. Right-click a shelf item to copy it, or drop it on the open clipboard to keep it in your history.</li>
+  <li><b>Keep the original when you drop a file</b><br>Turn on Copy files into Perch instead of moving them in Files settings, and the original stays where it was.</li>
+  <li><b>Return keeps what it can't put back</b><br>If a file can't go back, for example because its drive is unplugged, it stays on the shelf. Converted and zipped files go back next to the file they came from.</li>
+  <li><b>Small fixes</b><br>With several items selected, one Return button puts them all back. Clicking anywhere on the shelf finishes a rename. A floating shelf near the bottom of the screen stays put.</li>
+  <li><b>Become a beta tester</b><br>Perch asks once if you want to get new versions early. They can have bugs.</li>
 </ul>
       ]]></description>
       <sparkle:fullReleaseNotesLink>https://github.com/maxthegray/Perch/releases</sparkle:fullReleaseNotesLink>
-      <pubDate>Wed, 09 Dec 2026 13:57:42 +0000</pubDate>
-      <sparkle:version>1120060</sparkle:version>
-      <sparkle:shortVersionString>1.12.6</sparkle:shortVersionString>
+      <pubDate>Sat, 26 Dec 2026 23:40:15 +0000</pubDate>
+      <sparkle:version>1120070</sparkle:version>
+      <sparkle:shortVersionString>1.12.7</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.6/Perch.zip" sparkle:edSignature="lcpQMl1YmJwE3SEUxD40cSGkdPNxAYMEd+5pUZE1+9ILto0qBt/oDsc5odyPH0B6Yp0RmgLmnpEA5N90G0suDQ==" length="4668050" type="application/octet-stream" />
+      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.7/Perch.zip" sparkle:edSignature="xcH7Cjgwy1sXUY57W8GIyZLb95k0hWQc8WJ//swD3+mK/R2NOVX2KYhYFZtPrTjlcoC4F9EcKgyoSHtIT8xEBQ==" length="4740122" type="application/octet-stream" />
     </item>
   </channel>
 </rss>
