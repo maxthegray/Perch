@@ -36,9 +36,9 @@ struct GeneralSettingsPane: View {
                     }
                 }
                 LabeledContent("Made by", value: "Max")
-                    // The way into Labs: a triple click. Nothing about the row suggests it.
+                    // The way into Labs: five clicks. Nothing about the row suggests it.
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 3, perform: onRevealLabs)
+                    .onTapGesture(count: 5, perform: onRevealLabs)
                 HStack {
                     Button("Troubleshoot") { troubleshooting.isPresented = true }
                     Button("Run Setup Again", action: onShowWelcome)

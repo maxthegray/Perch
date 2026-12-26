@@ -2,6 +2,36 @@
   "comment": "The one source of truth for what changed in each release. Scripts/release.sh turns the matching entry into the appcast description Sparkle links to before installing, and into the GitHub release body. Newest first. A release with no entry here is refused by release.sh. By default an entry opens no window on launch, since a fix does not earn an interruption. Add \"showsWhatsNew\": true for a release notable enough to announce itself. The welcome window is only ever shown automatically to new installs.",
   "versions": [
     {
+      "version": "1.12.7",
+      "highlights": [
+        {
+          "symbol": "pin",
+          "title": "Move things between the clipboard and the shelf",
+          "detail": "Pin a clip in Perch Clipboard to put it on the shelf. Right-click a shelf item to copy it, or drop it on the open clipboard to keep it in your history."
+        },
+        {
+          "symbol": "doc.on.doc",
+          "title": "Keep the original when you drop a file",
+          "detail": "Turn on Copy files into Perch instead of moving them in Files settings, and the original stays where it was."
+        },
+        {
+          "symbol": "arrow.uturn.backward",
+          "title": "Return keeps what it can't put back",
+          "detail": "If a file can't go back, for example because its drive is unplugged, it stays on the shelf. Converted and zipped files go back next to the file they came from."
+        },
+        {
+          "symbol": "checkmark.circle",
+          "title": "Small fixes",
+          "detail": "The button on a selected item shows on everything it will act on. Clicking anywhere on the shelf finishes a rename. A floating shelf near the bottom of the screen stays put."
+        },
+        {
+          "symbol": "sparkles",
+          "title": "Become a beta tester",
+          "detail": "Perch asks once if you want to get new versions early. They can have bugs."
+        }
+      ]
+    },
+    {
       "version": "1.12.6",
       "highlights": [
         {

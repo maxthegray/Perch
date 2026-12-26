@@ -4,7 +4,7 @@ import XCTest
 final class LabsAccessTests: XCTestCase {
     func testLockTurnsEveryFeatureOffAndHidesLabs() {
         let defaults = UserDefaults.standard
-        let keys = LabsAccess.featureKeys + [PerchSettings.labsUnlocked]
+        let keys = LabsAccess.featureKeys + [PerchSettings.labsUnlocked, PerchSettings.takesBetaUpdates]
         let saved = keys.map { defaults.object(forKey: $0) }
         defer {
             for (key, value) in zip(keys, saved) {
@@ -16,6 +16,7 @@ final class LabsAccessTests: XCTestCase {
         LabsAccess.lock()
 
         XCTAssertFalse(LabsAccess.isUnlocked)
+        XCTAssertEqual(Updater.allowedChannels(), [], "regular Perch gets regular updates")
         for key in LabsAccess.featureKeys {
             XCTAssertFalse(defaults.bool(forKey: key), key)
         }

@@ -19,6 +19,34 @@ final class WhatsNewExperienceTests: XCTestCase {
         XCTAssertNil(SemanticVersion("1.0"))
         XCTAssertNil(SemanticVersion(""))
         XCTAssertNil(SemanticVersion("1.0.0-beta"))
+        XCTAssertNil(SemanticVersion("1.0.0-beta.0"))
+        XCTAssertNil(SemanticVersion("1.0.0-beta.x"))
+        XCTAssertNil(SemanticVersion("1.0.0-rc.1"))
+        XCTAssertNil(SemanticVersion("1.0-beta.1"))
+    }
+
+    func testABetaComesBeforeTheVersionItLeadsTo() {
+        let versions = ["1.12.6", "1.13.0-beta.1", "1.13.0-beta.2", "1.13.0", "1.13.1-beta.1"]
+        XCTAssertEqual(versions.reversed().compactMap(SemanticVersion.init).sorted().map(\.description), versions)
+    }
+
+    /// The notes for a version are shown once, when it is finished.
+    func testABetaSavesTheNotesForTheFinishedVersion() {
+        let notes = [note("1.13.0", announces: true)]
+        XCTAssertEqual(
+            WhatsNewExperience.decide(
+                currentVersion: SemanticVersion("1.13.0-beta.1")!,
+                lastSeenVersion: SemanticVersion("1.12.6")!, notes: notes
+            ),
+            .none
+        )
+        XCTAssertEqual(
+            WhatsNewExperience.decide(
+                currentVersion: SemanticVersion("1.13.0")!,
+                lastSeenVersion: SemanticVersion("1.13.0-beta.1")!, notes: notes
+            ),
+            .show(notes)
+        )
     }
 
     // MARK: - Deciding what to show
