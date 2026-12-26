@@ -74,9 +74,6 @@ final class RowInteractionState: ObservableObject {
         selectedItemIDs.contains(itemID) ? selectedItemIDs : [itemID]
     }
 
-    /// What the button on the row under the pointer would act on.
-    var actionItemIDs: Set<UUID> { hoveredItemID.map(itemIDs(actedOnFrom:)) ?? [] }
-
     /// Items currently being dragged to reorder (lifted styling).
     @Published var draggingItemIDs: Set<UUID> = []
 
@@ -247,6 +244,10 @@ enum RowMetrics {
     static let deleteTrailingInset: CGFloat = 7
     /// Gap between the two trailing buttons when a row also offers a learned route.
     static let trailingActionSpacing: CGFloat = 4
+
+    /// Room a title gives up so a second button doesn't cover its end.
+    static let twoActionTitleInset = deleteDiameter * 2 + trailingActionSpacing * 2
+        + deleteTrailingInset - labeledRowHorizontalPadding
 
     /// Distance from the row's trailing edge to the center of trailing button
     /// `index` (0 is the outermost — the delete button). Shared by the SwiftUI

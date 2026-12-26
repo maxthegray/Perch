@@ -64,8 +64,8 @@ struct ItemRowView: View {
     let item: StoredItem
     let theme: ShelfTheme
     let isHovered: Bool
-    /// Under the pointer, or selected along with the row that is.
-    let isActedOn: Bool
+    /// The buttons to show, from the trailing edge inward. Empty unless under the pointer.
+    let actions: [RowAction]
     let isSelected: Bool
     /// Whether this row is lifted for an in-shelf reorder or an external vend.
     let isDragging: Bool
@@ -91,6 +91,8 @@ struct ItemRowView: View {
     /// Short name of the folder this item has repeatedly been dragged to, if Perch has
     /// learned one. Its presence adds the file-it button and the destination subtitle.
     let learnedDestinationName: String?
+    /// Filing works on one item, so a selection leaves its button out.
+    let offersLearnedDestination: Bool
     var showsCopyHint = false
     var selectionRing: SelectionRingState?
     var isRangePreviewed = false
@@ -123,6 +125,7 @@ struct ItemRowView: View {
                             .contentTransition(.opacity)
                     }
                 }
+                .padding(.trailing, actions.count > 1 ? RowMetrics.twoActionTitleInset : 0)
             }
         }
         .padding(
@@ -150,7 +153,7 @@ struct ItemRowView: View {
         .opacity(isDragging ? 0.95 : 1)
         .zIndex(isDragging || isDeleting ? 1 : 0)
         .animation(.easeOut(duration: 0.13), value: isHovered)
-        .animation(.easeOut(duration: 0.13), value: isActedOn)
+        .animation(.easeOut(duration: 0.13), value: actions)
         .animation(.easeOut(duration: 0.13), value: isSelected)
         .animation(.easeOut(duration: 0.13), value: isRangePreviewed)
         .animation(.spring(response: 0.34, dampingFraction: 0.58), value: showsCopyHint)
@@ -263,12 +266,14 @@ struct ItemRowView: View {
     /// keeps the corner position muscle memory already points at.
     @ViewBuilder
     private var trailingActions: some View {
-        if theme.showsDeleteButton && showsLabels && showsTrailingActions && isActedOn {
+        if theme.showsDeleteButton && showsLabels && showsTrailingActions && !actions.isEmpty {
             HStack(spacing: RowMetrics.trailingActionSpacing) {
-                if learnedDestinationName != nil, isHovered {
+                if learnedDestinationName != nil, offersLearnedDestination {
                     circularAction(symbol: "folder", isProminent: true)
                 }
-                circularAction(symbol: rowActionSymbol, isProminent: false)
+                ForEach(actions.reversed(), id: \.self) { action in
+                    circularAction(symbol: action.symbol, isProminent: false)
+                }
             }
             .padding(.trailing, RowMetrics.deleteTrailingInset)
             .transition(.opacity.combined(with: .scale(scale: 0.6)))
@@ -285,14 +290,6 @@ struct ItemRowView: View {
         }
         .frame(width: RowMetrics.deleteDiameter, height: RowMetrics.deleteDiameter)
         .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-    }
-
-    /// Files whose origin is known really go back when clicked, so show a return
-    /// arrow. Clippings/promises have no place to return and are removed, retaining ✕.
-    private var rowActionSymbol: String {
-        item.metadata.originPaths?.isEmpty == false
-            ? "arrow.uturn.backward"
-            : "xmark"
     }
 
     private var subtitle: String {

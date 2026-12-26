@@ -22,7 +22,7 @@
         {
           "symbol": "checkmark.circle",
           "title": "Small fixes",
-          "detail": "The button on a selected item shows on everything it will act on. Clicking anywhere on the shelf finishes a rename. A floating shelf near the bottom of the screen stays put."
+          "detail": "With several items selected, one Return button puts them all back. Clicking anywhere on the shelf finishes a rename. A floating shelf near the bottom of the screen stays put."
         },
         {
           "symbol": "sparkles",
