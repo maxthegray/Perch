@@ -64,6 +64,8 @@ struct ItemRowView: View {
     let item: StoredItem
     let theme: ShelfTheme
     let isHovered: Bool
+    /// Under the pointer, or selected along with the row that is.
+    let isActedOn: Bool
     let isSelected: Bool
     /// Whether this row is lifted for an in-shelf reorder or an external vend.
     let isDragging: Bool
@@ -148,6 +150,7 @@ struct ItemRowView: View {
         .opacity(isDragging ? 0.95 : 1)
         .zIndex(isDragging || isDeleting ? 1 : 0)
         .animation(.easeOut(duration: 0.13), value: isHovered)
+        .animation(.easeOut(duration: 0.13), value: isActedOn)
         .animation(.easeOut(duration: 0.13), value: isSelected)
         .animation(.easeOut(duration: 0.13), value: isRangePreviewed)
         .animation(.spring(response: 0.34, dampingFraction: 0.58), value: showsCopyHint)
@@ -260,9 +263,9 @@ struct ItemRowView: View {
     /// keeps the corner position muscle memory already points at.
     @ViewBuilder
     private var trailingActions: some View {
-        if theme.showsDeleteButton && showsLabels && showsTrailingActions && isHovered {
+        if theme.showsDeleteButton && showsLabels && showsTrailingActions && isActedOn {
             HStack(spacing: RowMetrics.trailingActionSpacing) {
-                if learnedDestinationName != nil {
+                if learnedDestinationName != nil, isHovered {
                     circularAction(symbol: "folder", isProminent: true)
                 }
                 circularAction(symbol: rowActionSymbol, isProminent: false)

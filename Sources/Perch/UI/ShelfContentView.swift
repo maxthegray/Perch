@@ -244,9 +244,10 @@ struct ShelfContentView: View {
         //
         // The lane grows by exactly the same amount as the AppKit window on every frame.
         // The content below therefore retains a constant height and screen position.
-        let grabberProgress = min(max(interaction.grabberRevealProgress, 0), 1)
+        let grabberProgress = interaction.topStrip.grabber
         let grabberHeight = RowMetrics.grabberZoneHeight * grabberProgress
-        let topStripHeight = grabberHeight + interaction.shelfTitleHeight
+        let titleProgress = interaction.topStrip.title
+        let topStripHeight = interaction.topStrip.height
         VStack(spacing: 0) {
             grabber
                 .opacity(grabberProgress)
@@ -254,8 +255,19 @@ struct ShelfContentView: View {
                 .frame(height: grabberHeight, alignment: .bottom)
                 .clipped()
             if let title = interaction.shelfTitle {
-                shelfTitleLine(title.name)
+                shelfTitleLine(title)
+                    .opacity(titleProgress)
+                    .scaleEffect(0.9 + 0.1 * titleProgress)
+                    .frame(height: RowMetrics.shelfTitleHeight * titleProgress, alignment: .bottom)
+                    .clipped()
             }
+            shelfBody(topStripHeight: topStripHeight)
+                .modifier(HomecomingSettle(homecomings: interaction.homecomings))
+        }
+    }
+
+    private func shelfBody(topStripHeight: CGFloat) -> some View {
+        ZStack {
             if store.items.isEmpty && interaction.transformPlaceholders.isEmpty {
                 Group {
                     if ghostRows.isEmpty {
@@ -586,6 +598,7 @@ struct ShelfContentView: View {
             item: item,
             theme: theme,
             isHovered: interaction.hoveredItemID == item.id,
+            isActedOn: interaction.actionItemIDs.contains(item.id),
             isSelected: interaction.selectedItemIDs.contains(item.id),
             isDragging: interaction.draggingItemIDs.contains(item.id)
                 || interaction.vendingItemIDs.contains(item.id),
@@ -742,29 +755,19 @@ struct ShelfContentView: View {
             .animation(.easeOut(duration: 0.14), value: interaction.isGrabberHovered)
     }
 
-    /// AppKit handles the clicks, so this must fill `RowMetrics.shelfTitleRect`.
-    private func shelfTitleLine(_ name: String) -> some View {
-        HStack(spacing: RowMetrics.shelfTitleArrowSpacing) {
-            Text(name)
+    /// AppKit handles the clicks, so the name sits exactly where `RowMetrics` puts it.
+    private func shelfTitleLine(_ title: ShelfTitle) -> some View {
+        GeometryReader { proxy in
+            let frame = RowMetrics.shelfTitleFrame(name: title.name, cardWidth: proxy.size.width, top: 0)
+            Text(title.name)
                 .font(Font(RowMetrics.shelfTitleFont))
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 7.5, weight: .bold))
-                .frame(width: RowMetrics.shelfTitleArrowWidth)
+                .frame(width: frame.width, height: frame.height, alignment: .leading)
+                .offset(x: frame.minX, y: frame.minY)
         }
-        .foregroundStyle(interaction.isShelfTitleHovered ? .primary : .secondary)
-        .padding(.horizontal, RowMetrics.shelfTitlePadding)
-        .frame(maxWidth: RowMetrics.shelfTitleWidth(name))
-        .frame(height: RowMetrics.shelfTitlePillHeight)
-        .background(
-            Capsule(style: .continuous)
-                .fill(Color.primary.opacity(interaction.isShelfTitleHovered ? 0.1 : 0))
-        )
         .opacity(interaction.isRenamingShelf ? 0 : 1)
-        .animation(.easeOut(duration: 0.14), value: interaction.isShelfTitleHovered)
-        .padding(.horizontal, RowMetrics.shelfTitleMargin)
-        .frame(maxWidth: .infinity)
-        .frame(height: RowMetrics.shelfTitleHeight, alignment: .bottom)
+        .frame(height: RowMetrics.shelfTitleHeight)
     }
 
     /// Reports the content's natural height up to the controller via a preference. The
@@ -1012,4 +1015,23 @@ struct ArrivalGhostRowView: View {
         }
     }
 
+}
+
+/// Coming back to the main shelf, the rows drop softly into place.
+private struct HomecomingSettle: ViewModifier {
+    let homecomings: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: CGFloat.zero, trigger: homecomings) { view, offset in
+            view.offset(y: offset)
+        } keyframes: { _ in
+            KeyframeTrack {
+                MoveKeyframe(reduceMotion ? 0 : -12)
+                // Held while the card finds its size, or the landing would be over unseen.
+                LinearKeyframe(reduceMotion ? 0 : -12, duration: 0.1)
+                SpringKeyframe(0, duration: 0.8, spring: Spring(response: 0.55, dampingRatio: 0.6))
+            }
+        }
+    }
 }

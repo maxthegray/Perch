@@ -5,19 +5,18 @@ import XCTest
 
 @MainActor
 final class SavedShelvesTests: XCTestCase {
-    // MARK: Save and switch
+    // MARK: New shelf and switch
 
-    func testSavingEmptiesTheNormalShelfAndSwitchingBringsItBackInOrder() throws {
+    func testANewShelfPutsTheOldOneAwayAndItComesBackInOrder() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         let items = try ["c.pdf", "b.pdf", "a.pdf"].map { try fixture.addItem($0) }
         let order = Array(items.map(\.id).reversed())
 
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         XCTAssertTrue(fixture.store.items.isEmpty)
         XCTAssertNil(fixture.shelves.openShelf)
         let saved = try XCTUnwrap(fixture.library.shelves().first)
-        XCTAssertEqual(saved.name, SavedShelfLibrary.defaultName(itemCount: 3, date: saved.createdAt))
 
         let extra = try fixture.addItem("extra.pdf")
         fixture.shelves.open(saved.id)
@@ -34,12 +33,33 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertEqual(fixture.store.items.map(\.id), [added.id] + order)
     }
 
+    func testAPutAwayShelfIsNamedAfterItsFirstItem() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("Resume.pdf")
+        try fixture.addItem("Essay.final.pdf")
+        fixture.shelves.newShelf()
+        try fixture.addItem("Essay.final.pdf")
+        fixture.shelves.newShelf()
+
+        XCTAssertEqual(Set(fixture.library.shelves().map(\.name)), ["Essay.final", "Essay.final 2"])
+    }
+
+    func testAShelfNameStaysShortAndIsNeverBlank() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        XCTAssertEqual(fixture.library.name(for: "  First line \nsecond"), "First line")
+        XCTAssertEqual(fixture.library.name(for: String(repeating: "word ", count: 30)), "word word word word word word word word")
+        XCTAssertEqual(fixture.library.name(for: " \n "), "Shelf")
+        XCTAssertEqual(fixture.library.name(for: nil), "Shelf")
+    }
+
     /// An empty list in between would hide the card.
     func testSwitchingPublishesTheNewItemsOnce() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         try fixture.addItem("b.pdf")
         let saved = try XCTUnwrap(fixture.library.shelves().first)
 
@@ -51,73 +71,303 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertEqual(counts, [1])
     }
 
-    func testSavingAnEmptyShelfDoesNothing() throws {
+    func testANewShelfPublishesTheEmptyListOnceAndStaysUp() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("a.pdf")
+        try fixture.addItem("b.pdf")
+        var counts: [Int] = []
+        let observer = fixture.store.$items.dropFirst().sink { counts.append($0.count) }
+        defer { observer.cancel() }
+        var staysUp: [Bool] = []
+        fixture.shelves.didSwitch = { staysUp.append($0) }
+
+        fixture.shelves.newShelf()
+
+        XCTAssertEqual(counts, [0])
+        XCTAssertEqual(staysUp, [true])
+    }
+
+    func testANewShelfOnAnEmptyMainDoesNothing() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
 
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
 
         XCTAssertTrue(fixture.library.shelves().isEmpty)
     }
 
-    func testSavingAsksForANameAndTrimsIt() throws {
+    /// Main may be holding something while another shelf is open.
+    func testANewShelfFromAnotherOneLeavesThatAloneAndPutsMainAway() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
-        try fixture.addItem("a.pdf")
-        fixture.saveName = "  Applications \n"
+        let kept = try fixture.addItem("a.pdf")
+        fixture.shelves.newShelf()
+        let first = try XCTUnwrap(fixture.library.shelves().first)
+        let loose = try fixture.addItem("loose.pdf")
+        fixture.shelves.open(first.id)
 
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
 
-        XCTAssertEqual(fixture.library.shelves().map(\.name), ["Applications"])
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertTrue(fixture.store.items.isEmpty)
+        let shelves = fixture.library.shelves()
+        XCTAssertEqual(shelves.map(\.name), ["loose", "a"])
         XCTAssertEqual(
-            fixture.savePrompts,
-            [SavedShelfLibrary.defaultName(itemCount: 1, date: Date())]
+            shelves.map { ItemStore.items(in: fixture.library.holding(for: $0.id)).map(\.id) },
+            [[loose.id], [kept.id]]
         )
+
+        fixture.shelves.open(first.id)
+        fixture.shelves.newShelf()
+        XCTAssertEqual(fixture.library.shelves().count, 2, "nothing was on Main to put away")
+        XCTAssertNil(fixture.shelves.openShelf)
     }
 
-    func testSavingWithABlankNameUsesTheSuggestedOne() throws {
+    func testAShelfThatCannotBeMadeLeavesMainOpenAndSaysSo() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        let item = try fixture.addItem("a.pdf")
+        try Data().write(to: fixture.holding.shelvesDir)
+
+        fixture.shelves.newShelf()
+
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertEqual(fixture.store.items.map(\.id), [item.id])
+        XCTAssertEqual(fixture.problems, ["Couldn’t start a new shelf"])
+    }
+
+    /// An alert stops Perch until it is answered.
+    func testAFailureIsReportedOnlyOnceTheShelfHasSettled() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         try fixture.addItem("a.pdf")
-        fixture.saveName = "  "
+        fixture.shelves.moveItem = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+        var problemsAtSwitch: [Int] = []
+        fixture.shelves.didSwitch = { _ in problemsAtSwitch.append(fixture.problems.count) }
 
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
 
-        XCTAssertEqual(fixture.library.shelves().map(\.name), fixture.savePrompts)
+        XCTAssertEqual(problemsAtSwitch, [0])
+        XCTAssertEqual(fixture.problems, ["Couldn’t start a new shelf"])
     }
 
-    func testCancellingTheNameSavesNothing() throws {
+    // MARK: An empty main shelf
+
+    /// Max: "you should never have a saved empty tab".
+    func testAnEmptyMainIsNotAShelfToGoBackTo() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("Apps")
+        fixture.shelves.newShelf()
+        XCTAssertEqual(fixture.shelves.pile().map(\.name), ["", "Apps"], "where you are always counts")
+        let apps = try XCTUnwrap(fixture.library.shelves().first)
+
+        fixture.shelves.open(apps.id)
+        XCTAssertEqual(fixture.shelves.pile().map(\.name), ["Apps"])
+        XCTAssertEqual(fixture.title?.name, "Apps")
+        XCTAssertEqual(fixture.title?.button(isEmpty: false), .newShelf)
+        XCTAssertEqual(fixture.shelves.menuState()?.rows.map(\.title), ["Apps (1)"])
+
+        fixture.shelves.newShelf()
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertTrue(fixture.store.items.isEmpty)
+        XCTAssertEqual(fixture.library.shelves(), [apps])
+    }
+
+    func testAMainWithSomethingOnItStaysInThePile() throws {
+        let (fixture, _) = try openSavedShelf("a.pdf")
+        defer { fixture.remove() }
+        XCTAssertEqual(fixture.shelves.pile().map(\.name), ["", "a"])
+        XCTAssertEqual(fixture.title?.button(isEmpty: false), .main)
+        XCTAssertEqual(fixture.shelves.menuState()?.rows.map(\.title), ["Default (1)", "a (1)"])
+    }
+
+    func testAFailedDragOutPutsMainBackIntoThePile() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("Apps")
+        fixture.shelves.newShelf()
+        let dragged = try fixture.addItem("dragged.pdf")
+        fixture.store.retire(dragged)
+        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        XCTAssertEqual(fixture.title?.button(isEmpty: false), .newShelf)
+
+        fixture.store.unretire(dragged)
+        XCTAssertEqual(fixture.title?.button(isEmpty: false), .main)
+        XCTAssertEqual(fixture.shelves.pile().map(\.itemCount), [1, 1])
+    }
+
+    /// Without New Shelf, Main is the only way off a saved shelf.
+    func testWithTheFeatureOffAnEmptyMainCanStillBeReached() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("Apps")
+        fixture.shelves.newShelf()
+        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+
+        fixture.isEnabled = false
+        fixture.shelves.settingsDidChange()
+        XCTAssertEqual(fixture.title?.button(isEmpty: false), .main)
+        XCTAssertEqual(fixture.shelves.pile().map(\.name), ["", "Apps"])
+        XCTAssertEqual(fixture.shelves.menuState()?.rows.count, 2)
+    }
+
+    // MARK: Emptied shelves
+
+    func testAnEmptiedShelfGoesAwayAndMainOpens() async throws {
+        let (fixture, saved) = try openSavedShelf("a.pdf", "b.pdf")
+        defer { fixture.remove() }
+
+        fixture.store.remove(fixture.store.items[0])
+        try await fixture.settle()
+        XCTAssertEqual(fixture.shelves.openShelf?.id, saved.id)
+
+        fixture.store.remove(fixture.store.items)
+        try await fixture.settle()
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertEqual(fixture.store.items.map(\.metadata.title), ["main.pdf"])
+        XCTAssertTrue(fixture.library.shelves().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.library.holding(for: saved.id).root.path))
+        XCTAssertEqual(fixture.deletePrompts.count, 0)
+    }
+
+    /// A conversion takes its source off the shelf before the result arrives.
+    func testAnEmptiedShelfStaysWhilePerchIsBusy() async throws {
+        let (fixture, saved) = try openSavedShelf("a.pdf")
+        defer { fixture.remove() }
+        fixture.isBusy = true
+        fixture.store.remove(fixture.store.items)
+        try await fixture.settle()
+        XCTAssertEqual(fixture.shelves.openShelf?.id, saved.id)
+
+        try fixture.addItem("converted.pdf")
+        fixture.isBusy = false
+        try await fixture.settle()
+        XCTAssertEqual(fixture.shelves.openShelf?.id, saved.id)
+
+        fixture.isBusy = true
+        fixture.store.remove(fixture.store.items)
+        try await fixture.settle()
+        fixture.isBusy = false
+        try await fixture.settle()
+        XCTAssertNil(fixture.shelves.openShelf)
+    }
+
+    func testAShelfWithItemsPerchCannotReadIsNotAnEmptiedOne() async throws {
+        let (fixture, saved) = try openSavedShelf("a.pdf", "damaged.pdf")
+        defer { fixture.remove() }
+        let damaged = fixture.store.items[0]
+        fixture.shelves.open(nil)
+        try Data("{".utf8).write(to: damaged.directoryURL.appendingPathComponent("meta.json"))
+        fixture.shelves.open(saved.id)
+        fixture.store.remove(fixture.store.items)
+        try await fixture.settle()
+
+        XCTAssertEqual(fixture.shelves.openShelf?.id, saved.id)
+        XCTAssertEqual(try fixture.relaunch().shelves.openShelf?.id, saved.id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: damaged.backingFileURLs()[0].path))
+    }
+
+    func testAnEmptyMainIsNotRemoved() async throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         let item = try fixture.addItem("a.pdf")
-        fixture.saveName = nil
+        fixture.store.remove(item)
+        try await fixture.settle()
 
-        fixture.shelves.save()
-
-        XCTAssertEqual(fixture.savePrompts.count, 1)
-        XCTAssertEqual(fixture.store.items.map(\.id), [item.id])
-        XCTAssertTrue(fixture.library.shelves().isEmpty)
-        XCTAssertTrue(fixture.problems.isEmpty)
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.holding.indexFile.path))
     }
 
-    /// Files can still arrive while the name is being typed.
-    func testAShelfThatGotBusyDuringNamingIsNotSavedAndSaysSo() throws {
+    func testAShelfLeftEmptyIsGoneAfterALaunch() throws {
+        let (fixture, _) = try openSavedShelf("a.pdf")
+        defer { fixture.remove() }
+        fixture.store.remove(fixture.store.items)
+
+        let relaunched = try fixture.relaunch()
+        XCTAssertNil(relaunched.shelves.openShelf)
+        XCTAssertTrue(relaunched.library.shelves().isEmpty)
+        XCTAssertEqual(relaunched.store.items.map(\.metadata.title), ["main.pdf"])
+    }
+
+    func testAFailedDragOutOfTheLastItemBringsItsShelfBackIntoThePile() async throws {
+        let (fixture, saved) = try openSavedShelf("dragged.pdf")
+        defer { fixture.remove() }
+        let dragged = fixture.store.items[0]
+        fixture.store.retire(dragged)
+        try await fixture.settle()
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertEqual(fixture.shelves.pile().count, 1)
+
+        var changes = 0
+        fixture.shelves.pileChanged = { changes += 1 }
+        fixture.store.unretire(dragged)
+
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(fixture.shelves.pile().map(\.itemCount), [1, 1])
+        fixture.shelves.open(saved.id)
+        XCTAssertEqual(fixture.store.items.map(\.id), [dragged.id])
+    }
+
+    /// The card stays up for Main's items, and goes as usual when there are none.
+    func testTheCardIsToldWhetherMainHasSomethingToShowOnceAShelfIsEmptied() throws {
+        let (fixture, _) = try openSavedShelf("a.pdf")
+        defer { fixture.remove() }
+        XCTAssertTrue(fixture.shelves.showsMainOnceEmptied)
+
+        fixture.shelves.open(nil)
+        XCTAssertFalse(fixture.shelves.showsMainOnceEmptied)
+        fixture.store.remove(fixture.store.items)
+        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        XCTAssertFalse(fixture.shelves.showsMainOnceEmptied)
+    }
+
+    /// With "main.pdf" on Main.
+    private func openSavedShelf(_ names: String...) throws -> (SavedShelvesFixture, SavedShelf) {
+        let fixture = try SavedShelvesFixture()
+        for name in names { try fixture.addItem(name) }
+        fixture.shelves.newShelf()
+        try fixture.addItem("main.pdf")
+        let saved = try XCTUnwrap(fixture.library.shelves().first)
+        fixture.shelves.open(saved.id)
+        return (fixture, saved)
+    }
+
+    func testAFailedDragOutBringsBackTheShelfThatWasDeletedMeanwhile() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("dragged.pdf")
+        fixture.shelves.newShelf()
+        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        let dragged = try XCTUnwrap(fixture.store.items.first)
+        fixture.store.retire(dragged)
+        fixture.shelves.deleteOpenShelf()
+        XCTAssertTrue(fixture.library.shelves().isEmpty)
+
+        fixture.store.unretire(dragged)
+
+        let relaunched = try fixture.relaunch()
+        relaunched.shelves.open(try XCTUnwrap(relaunched.library.shelves().first).id)
+        XCTAssertEqual(relaunched.store.items.map(\.id), [dragged.id])
+    }
+
+    func testMainCannotBeRenamed() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         let item = try fixture.addItem("a.pdf")
-        fixture.whileNaming = { fixture.isBusy = true }
+        fixture.newName = "Taxes"
+        var requests = 0
+        fixture.shelves.renameInPlace = { requests += 1; return true }
 
-        fixture.shelves.save()
+        fixture.shelves.renameOpenShelf()
+        fixture.shelves.renameOpenShelf(to: "Taxes")
 
+        XCTAssertEqual(requests, 0)
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertEqual(fixture.title?.name, "")
         XCTAssertEqual(fixture.store.items.map(\.id), [item.id])
         XCTAssertTrue(fixture.library.shelves().isEmpty)
-        XCTAssertEqual(fixture.problems, ["Shelf not saved"])
-    }
-
-    func testDefaultNameCountsItems() {
-        let date = Date(timeIntervalSince1970: 1_766_664_000)
-        XCTAssertTrue(SavedShelfLibrary.defaultName(itemCount: 1, date: date).hasPrefix("1 item, "))
-        XCTAssertTrue(SavedShelfLibrary.defaultName(itemCount: 12, date: date).hasPrefix("12 items, "))
     }
 
     // MARK: Interrupted saves
@@ -169,11 +419,11 @@ final class SavedShelvesTests: XCTestCase {
             try FileManager.default.moveItem(at: source, to: destination)
         }
 
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
 
         XCTAssertEqual(fixture.store.items.map(\.id), order)
         XCTAssertTrue(fixture.library.shelves().isEmpty)
-        XCTAssertEqual(fixture.problems.count, 1)
+        XCTAssertEqual(fixture.problems, ["Couldn’t start a new shelf"])
         let relaunched = ItemStore(holding: fixture.holding)
         try relaunched.load()
         XCTAssertEqual(relaunched.items.map(\.id), order)
@@ -185,7 +435,7 @@ final class SavedShelvesTests: XCTestCase {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         let item = try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.shelves.open(saved.id)
 
@@ -194,11 +444,11 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertEqual(relaunched.store.items.map(\.id), [item.id])
     }
 
-    func testAMissingRememberedShelfOpensTheNormalOne() throws {
+    func testAMissingRememberedShelfOpensMain() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.shelves.open(saved.id)
         try FileManager.default.removeItem(at: fixture.library.holding(for: saved.id).root)
@@ -212,7 +462,7 @@ final class SavedShelvesTests: XCTestCase {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         let item = try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         try Data("not json".utf8).write(to: fixture.library.holding(for: saved.id).shelfFile)
 
@@ -231,7 +481,7 @@ final class SavedShelvesTests: XCTestCase {
         let dragged = try fixture.addItem("dragged.pdf")
         fixture.store.retire(dragged)
         try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
         fixture.shelves.open(nil)
 
@@ -243,7 +493,7 @@ final class SavedShelvesTests: XCTestCase {
         defer { fixture.remove() }
         let dragged = try fixture.addItem("dragged.pdf")
         let other = try fixture.addItem("other.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.shelves.open(saved.id)
         let item = try XCTUnwrap(fixture.store.items.first { $0.id == dragged.id })
@@ -262,7 +512,7 @@ final class SavedShelvesTests: XCTestCase {
         defer { fixture.remove() }
         try fixture.addItem("dragged.pdf")
         let kept = try fixture.addItem("kept.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.shelves.open(saved.id)
         let dragged = try XCTUnwrap(fixture.store.items.last)
@@ -284,7 +534,7 @@ final class SavedShelvesTests: XCTestCase {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.shelves.open(saved.id)
         let item = try XCTUnwrap(fixture.store.items.first)
@@ -301,7 +551,7 @@ final class SavedShelvesTests: XCTestCase {
 
     // MARK: Return and delete
 
-    func testReturningEverythingMovesWhatCannotGoBackToTheNormalShelf() throws {
+    func testReturningEverythingMovesWhatCannotGoBackToMain() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         let origins = fixture.rootURL.appendingPathComponent("Origins", isDirectory: true)
@@ -318,7 +568,7 @@ final class SavedShelvesTests: XCTestCase {
         let noOrigin = try fixture.addItem("no-origin.pdf")
         let clipping = try fixture.addItem(nil)
         let stuck = try fixture.addItem("stuck.pdf", origin: blocker.appendingPathComponent("Gone/stuck.pdf"))
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let waiting = try fixture.addItem("waiting.pdf")
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.shelves.open(saved.id)
@@ -350,7 +600,7 @@ final class SavedShelvesTests: XCTestCase {
         defer { fixture.remove() }
         let damaged = try fixture.addItem("damaged.pdf")
         try fixture.addItem("fine.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         let damagedDir = fixture.library.holding(for: saved.id).itemDir(damaged.id)
         try Data("not json".utf8).write(to: damagedDir.appendingPathComponent("meta.json"))
@@ -367,7 +617,7 @@ final class SavedShelvesTests: XCTestCase {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.shelves.open(saved.id)
 
@@ -384,11 +634,83 @@ final class SavedShelvesTests: XCTestCase {
     }
 
     /// Perch keeps running behind the question, so a file can land on the shelf meanwhile.
+    /// From the list, without opening it.
+    func testDeletingAClosedShelfAsksFirstAndLeavesTheOpenOneAlone() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        let origin = fixture.rootURL.appendingPathComponent("Downloads/a.pdf")
+        try fixture.addItem("b.pdf")
+        try fixture.addItem("a.pdf", origin: origin)
+        fixture.shelves.newShelf()
+        let saved = try XCTUnwrap(fixture.library.shelves().first)
+        let loose = try fixture.addItem("loose.pdf")
+        XCTAssertEqual(fixture.shelves.pathsHeldByClosedShelves(), [origin.path])
+
+        fixture.isBusy = true
+        fixture.shelves.delete(saved.id)
+        XCTAssertEqual(fixture.deletePrompts.count, 0)
+        fixture.isBusy = false
+
+        fixture.confirmsDelete = false
+        fixture.shelves.delete(saved.id)
+        XCTAssertEqual(fixture.library.shelves(), [saved])
+
+        fixture.confirmsDelete = true
+        fixture.shelves.delete(saved.id)
+        XCTAssertEqual(fixture.deletePrompts.map(\.name), ["a", "a"])
+        XCTAssertEqual(fixture.deletePrompts.map(\.count), [2, 2])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.library.holding(for: saved.id).root.path))
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertEqual(fixture.store.items.map(\.id), [loose.id])
+        XCTAssertEqual(fixture.shelves.pile().count, 1)
+        XCTAssertTrue(fixture.shelves.pathsHeldByClosedShelves().isEmpty)
+
+        fixture.shelves.delete(saved.id)
+        XCTAssertEqual(fixture.deletePrompts.count, 2, "it is gone")
+    }
+
+    func testDeletingTheOpenShelfByItsIDGoesBackToMain() throws {
+        let (fixture, saved) = try openSavedShelf("a.pdf")
+        defer { fixture.remove() }
+        fixture.shelves.delete(saved.id)
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertTrue(fixture.library.shelves().isEmpty)
+        XCTAssertEqual(fixture.deletePrompts.count, 1)
+    }
+
+    /// A drag-out that fails puts its item back on the shelf it came from.
+    func testAnItemThatComesBackWhileDeletingIsConfirmedIsNotDeleted() throws {
+        let (fixture, saved) = try openSavedShelf("a.pdf", "b.pdf")
+        defer { fixture.remove() }
+        let dragged = fixture.store.items[0]
+        fixture.store.retire(dragged)
+        fixture.shelves.open(nil)
+        fixture.whileConfirmingDelete = { fixture.store.unretire(dragged) }
+
+        fixture.shelves.delete(saved.id)
+
+        XCTAssertEqual(fixture.problems, ["Shelf not deleted"])
+        XCTAssertEqual(ItemStore.itemIDs(in: fixture.library.holding(for: saved.id)).count, 2)
+    }
+
+    func testDeletingAClosedShelfKeepsAJustDraggedFile() throws {
+        let (fixture, saved) = try openSavedShelf("a.pdf", "b.pdf")
+        defer { fixture.remove() }
+        let dragged = fixture.store.items[0]
+        fixture.store.retire(dragged)
+        fixture.shelves.open(nil)
+
+        fixture.shelves.delete(saved.id)
+
+        XCTAssertTrue(fixture.library.shelves().isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dragged.backingFileURLs()[0].path))
+    }
+
     func testAFileThatArrivesWhileDeletingIsConfirmedIsNotDeleted() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.shelves.open(saved.id)
         fixture.whileConfirmingDelete = { _ = try? fixture.addItem("late.pdf") }
@@ -400,11 +722,11 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertEqual(fixture.problems, ["Shelf not deleted"])
     }
 
-    func testRenamingTrimsAndIgnoresABlankName() throws {
+    func testRenamingTrimsAndABlankNameBringsBackTheAutomaticOne() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.shelves.open(saved.id)
 
@@ -415,14 +737,68 @@ final class SavedShelvesTests: XCTestCase {
 
         fixture.newName = "   "
         fixture.shelves.renameOpenShelf()
-        XCTAssertEqual(fixture.library.shelves().map(\.name), ["Applications"])
+        XCTAssertEqual(fixture.library.shelves().map(\.name), ["a"])
+        fixture.shelves.renameOpenShelf()
+        XCTAssertEqual(fixture.library.shelves().map(\.name), ["a"], "its own name is not taken")
+
+        fixture.shelves.renameOpenShelf(to: "Applications")
+        fixture.store.remove(fixture.store.items)
+        fixture.shelves.renameOpenShelf(to: "")
+        XCTAssertEqual(fixture.shelves.openShelf?.name, "Applications", "an empty shelf has nothing to be named after")
+    }
+
+    func testAShelfInThePileIsRenamedWithoutOpeningIt() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("a.pdf")
+        fixture.shelves.newShelf()
+        let saved = try XCTUnwrap(fixture.library.shelves().first)
+        var pileChanges = 0
+        fixture.shelves.pileChanged = { pileChanges += 1 }
+
+        fixture.shelves.rename(saved.id, to: " Taxes ")
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertEqual(fixture.shelves.pile().map(\.name), ["", "Taxes"])
+        XCTAssertEqual(pileChanges, 1)
+
+        fixture.shelves.rename(saved.id, to: "")
+        XCTAssertEqual(fixture.shelves.pile().map(\.name), ["", "a"])
+    }
+
+    func testThePileListsMainThenTheSavedShelvesNewestFirst() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        XCTAssertEqual(fixture.shelves.pile().map(\.isOpen), [true])
+
+        let old = try fixture.library.create(name: "Old", createdAt: Date(timeIntervalSince1970: 1))
+        let new = try fixture.library.create(name: "New", createdAt: Date(timeIntervalSince1970: 2))
+        fixture.shelves.open(old.id)
+        let items = try (1...4).map { try fixture.addItem("\($0).pdf") }
+        fixture.shelves.open(nil)
+        try fixture.addItem("loose.pdf")
+
+        let pile = fixture.shelves.pile()
+        XCTAssertEqual(pile.map(\.shelfID), [nil, new.id, old.id])
+        XCTAssertEqual(pile.map(\.isOpen), [true, false, false])
+        XCTAssertEqual(pile.map(\.itemCount), [1, 0, 4])
+        XCTAssertEqual(pile[2].previews.map(\.id), items.reversed().prefix(3).map(\.id))
+    }
+
+    func testThereIsNoPileWhileTheFeatureIsOffAndNothingIsSaved() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        fixture.isEnabled = false
+        XCTAssertTrue(fixture.shelves.pile().isEmpty)
+
+        _ = try fixture.library.create(name: "Old")
+        XCTAssertEqual(fixture.shelves.pile().count, 2)
     }
 
     func testRenamingHappensOnTheCardWhenItCan() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
         fixture.newName = "From the alert"
         var requests = 0
@@ -439,76 +815,76 @@ final class SavedShelvesTests: XCTestCase {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         try fixture.addItem("a.pdf")
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
         fixture.isBusy = true
 
         fixture.shelves.renameOpenShelf(to: " Taxes ")
-        fixture.shelves.renameOpenShelf(to: "  ")
 
         XCTAssertEqual(fixture.library.shelves().map(\.name), ["Taxes"])
-        XCTAssertEqual(fixture.title, ShelfTitle(name: "Taxes", canRename: true))
+        XCTAssertEqual(fixture.title, ShelfTitle(name: "Taxes", isMain: false, offersNew: true, hasMain: false))
     }
 
     // MARK: Name line
 
-    func testTheCardIsOnlyNamedWhileThereIsSomethingToSwitchBetween() throws {
+    func testTheCardIsNamedOnlyWhileTheFeatureIsInUse() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
-        let normal = ShelfTitle(name: "Normal Shelf", canRename: false)
+        let main = ShelfTitle(name: "", isMain: true, offersNew: true)
+        XCTAssertEqual(fixture.title, main)
+
+        fixture.isEnabled = false
+        fixture.shelves.settingsDidChange()
         XCTAssertNil(fixture.title)
+
+        fixture.isEnabled = true
+        fixture.shelves.settingsDidChange()
+        XCTAssertEqual(fixture.title, main)
+
         try fixture.addItem("a.pdf")
-        XCTAssertNil(fixture.title)
-
-        fixture.saveName = "Taxes"
-        fixture.shelves.save()
-        XCTAssertEqual(fixture.title, normal)
-        XCTAssertEqual(try fixture.relaunch().title, normal)
-
+        fixture.shelves.newShelf()
+        XCTAssertEqual(fixture.title, main)
         fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
-        let saved = ShelfTitle(name: "Taxes", canRename: true)
-        XCTAssertEqual(fixture.title, saved)
-        XCTAssertEqual(try fixture.relaunch().title, saved)
+        fixture.shelves.renameOpenShelf(to: "Taxes")
+        XCTAssertEqual(fixture.title, ShelfTitle(name: "Taxes", isMain: false, offersNew: true, hasMain: false))
+        XCTAssertEqual(try fixture.relaunch().title, fixture.title)
 
-        fixture.shelves.open(nil)
-        XCTAssertEqual(fixture.title, normal)
-
-        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        fixture.isEnabled = false
+        fixture.shelves.settingsDidChange()
+        XCTAssertEqual(fixture.title, ShelfTitle(name: "Taxes", isMain: false, offersNew: false))
         fixture.shelves.deleteOpenShelf()
         XCTAssertNil(fixture.title)
     }
 
-    func testAFailedSaveLeavesTheCardUnnamed() throws {
-        let fixture = try SavedShelvesFixture()
-        defer { fixture.remove() }
-        try fixture.addItem("a.pdf")
-        fixture.shelves.moveItem = { _, _ in throw CocoaError(.fileWriteNoPermission) }
-
-        fixture.shelves.save()
-
-        XCTAssertEqual(fixture.problems, ["Shelf not saved"])
-        XCTAssertNil(fixture.title)
+    func testMainStartsShelvesOnceItHoldsSomethingAndEveryOtherShelfGoesBackToIt() {
+        let main = ShelfTitle(name: "", isMain: true, offersNew: true)
+        XCTAssertEqual(main.button(isEmpty: false), .newShelf)
+        XCTAssertNil(main.button(isEmpty: true), "it already is a new one")
+        XCTAssertFalse(main.canRename)
+        XCTAssertNil(ShelfTitle(name: "", isMain: true, offersNew: false).button(isEmpty: false))
+        for offersNew in [true, false] {
+            let other = ShelfTitle(name: "Taxes", isMain: false, offersNew: offersNew)
+            XCTAssertEqual(other.button(isEmpty: true), .main)
+            XCTAssertTrue(other.canRename)
+        }
     }
 
-    func testTheNameMenuSwitchesSavesAndRenamesButNeverDeletes() throws {
+    func testAnEmptyMainOffersNoNewShelf() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
-        let old = try fixture.library.create(name: "Old", createdAt: Date(timeIntervalSince1970: 1))
+        func newShelf() throws -> NSMenuItem {
+            let menu = try XCTUnwrap(SavedShelvesMenu.makeItem(for: fixture.shelves)?.submenu)
+            return try XCTUnwrap(menu.items.first { $0.title == "New Shelf" })
+        }
+        XCTAssertFalse(try newShelf().isEnabled)
 
-        XCTAssertEqual(
-            SavedShelvesMenu.makeSwitcher(for: fixture.shelves)?.items.map(\.title),
-            ["Normal Shelf (0)", "Old (0)", "", "Save Shelf"]
-        )
-        fixture.shelves.open(old.id)
-        XCTAssertEqual(
-            SavedShelvesMenu.makeSwitcher(for: fixture.shelves)?.items.map(\.title),
-            ["Normal Shelf (0)", "Old (0)", "", "Rename Shelf"]
-        )
+        fixture.shelves.open(try fixture.library.create(name: "Old").id)
+        XCTAssertTrue(try newShelf().isEnabled)
     }
 
     // MARK: Availability
 
-    func testTheMenuOutlivesTheLabsSwitchWhileShelvesAreSaved() throws {
+    func testTheMenuOutlivesTheSettingWhileShelvesAreSaved() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         fixture.isEnabled = false
@@ -516,12 +892,12 @@ final class SavedShelvesTests: XCTestCase {
 
         fixture.isEnabled = true
         try fixture.addItem("a.pdf")
-        XCTAssertEqual(fixture.shelves.menuState()?.offersSave, true)
-        fixture.shelves.save()
+        XCTAssertEqual(fixture.shelves.menuState()?.offersNew, true)
+        fixture.shelves.newShelf()
 
         fixture.isEnabled = false
         let state = try XCTUnwrap(fixture.shelves.menuState())
-        XCTAssertFalse(state.offersSave)
+        XCTAssertFalse(state.offersNew)
         XCTAssertEqual(state.rows.count, 2)
 
         fixture.shelves.open(state.rows[1].id)
@@ -529,16 +905,33 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertNil(fixture.shelves.menuState())
     }
 
+    func testTheFeatureIsOnUntilItIsTurnedOffAndHasNothingToDoWithLabs() throws {
+        let defaults = UserDefaults.standard
+        let keys = [PerchSettings.savedShelves, PerchSettings.labsUnlocked]
+        let before = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, before) { defaults.set(value, forKey: key) } }
+        let holding = HoldingDirectory(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let shelves = SavedShelvesCoordinator(store: ItemStore(holding: holding), library: SavedShelfLibrary(root: holding))
+
+        defaults.set(false, forKey: PerchSettings.labsUnlocked)
+        defaults.removeObject(forKey: PerchSettings.savedShelves)
+        XCTAssertTrue(shelves.isEnabled())
+        defaults.set(false, forKey: PerchSettings.savedShelves)
+        XCTAssertFalse(shelves.isEnabled())
+        XCTAssertFalse(LabsAccess.featureKeys.contains(PerchSettings.savedShelves))
+    }
+
     func testNothingHappensWhilePerchIsBusy() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         let item = try fixture.addItem("a.pdf")
         fixture.isBusy = true
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
+        XCTAssertNil(fixture.shelves.openShelf)
         XCTAssertEqual(fixture.store.items.map(\.id), [item.id])
 
         fixture.isBusy = false
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         fixture.isBusy = true
         fixture.shelves.open(saved.id)
@@ -557,20 +950,24 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertTrue(menu.items.allSatisfy { !$0.isEnabled || $0.isSeparatorItem })
     }
 
-    func testTheMenuListsShelvesNewestFirstWithTheOpenOneChecked() throws {
+    func testTheMenuListsMainThenShelvesNewestFirstWithTheOpenOneChecked() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         let old = try fixture.library.create(name: "Old", createdAt: Date(timeIntervalSince1970: 1))
         let new = try fixture.library.create(name: "New", createdAt: Date(timeIntervalSince1970: 2))
+        try fixture.addItem("loose.pdf")
         fixture.shelves.open(old.id)
         try fixture.addItem("a.pdf")
 
         let menu = try XCTUnwrap(SavedShelvesMenu.makeItem(for: fixture.shelves)?.submenu)
         XCTAssertEqual(
             menu.items.map(\.title),
-            ["Normal Shelf (0)", "New (0)", "Old (1)", "", "Rename Shelf", "Return All Items", "Delete Shelf"]
+            [
+                "Default (1)", "New (0)", "Old (1)", "",
+                "New Shelf", "Rename Shelf", "Return All Items", "Delete Shelf"
+            ]
         )
-        XCTAssertEqual(menu.items.map { $0.state == .on }, [false, false, true, false, false, false, false])
+        XCTAssertEqual(menu.items.map { $0.state == .on }, [false, false, true, false, false, false, false, false])
         XCTAssertEqual(fixture.library.shelves().map(\.id), [new.id, old.id])
     }
 
@@ -581,10 +978,19 @@ final class SavedShelvesTests: XCTestCase {
         try fixture.addItem("a.pdf", origin: origin)
         XCTAssertTrue(fixture.shelves.pathsHeldByClosedShelves().isEmpty)
 
-        fixture.shelves.save()
+        fixture.shelves.newShelf()
         XCTAssertEqual(fixture.shelves.pathsHeldByClosedShelves(), [origin.path])
 
-        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        let saved = try XCTUnwrap(fixture.library.shelves().first)
+        fixture.shelves.open(saved.id)
+        XCTAssertTrue(fixture.shelves.pathsHeldByClosedShelves().isEmpty)
+
+        let later = fixture.rootURL.appendingPathComponent("Downloads/later.pdf")
+        try fixture.addItem("later.pdf", origin: later)
+        fixture.shelves.newShelf()
+        XCTAssertEqual(fixture.shelves.pathsHeldByClosedShelves(), [origin.path, later.path])
+        fixture.shelves.open(saved.id)
+        fixture.shelves.deleteOpenShelf()
         XCTAssertTrue(fixture.shelves.pathsHeldByClosedShelves().isEmpty)
     }
 }
@@ -604,10 +1010,6 @@ private final class SavedShelvesFixture {
     var isBusy = false
     /// What the card was last told to show as its name.
     private(set) var title: ShelfTitle?
-    /// What the user types when saving; nil cancels.
-    var saveName: String? = ""
-    var whileNaming: () -> Void = {}
-    private(set) var savePrompts: [String] = []
     var newName: String?
     var confirmsDelete = true
     var whileConfirmingDelete: () -> Void = {}
@@ -636,11 +1038,6 @@ private final class SavedShelvesFixture {
         shelves.isBusy = { [unowned self] in self.isBusy }
         shelves.titleChanged = { [unowned self] in self.title = $0 }
         shelves.prompts = SavedShelvesPrompts(
-            nameToSave: { [unowned self] suggested in
-                self.savePrompts.append(suggested)
-                self.whileNaming()
-                return self.saveName
-            },
             newName: { [unowned self] _ in self.newName },
             confirmsDelete: { [unowned self] name, count in
                 self.deletePrompts.append((name, count))
@@ -650,6 +1047,11 @@ private final class SavedShelvesFixture {
             report: { [unowned self] title, _ in self.problems.append(title) }
         )
         shelves.restoreAtLaunch()
+    }
+
+    /// Longer than it takes to notice that Perch is done with something.
+    func settle() async throws {
+        try await Task.sleep(for: .milliseconds(300))
     }
 
     func relaunch() throws -> SavedShelvesFixture {

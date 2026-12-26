@@ -14,6 +14,12 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private let holding: HoldingDirectory
     private let store: ItemStore
     private let savedShelves: SavedShelvesCoordinator
+    /// The other shelves, under the card.
+    private let pile: ShelfPileController
+    private var swipe = ShelfSwipeTracker()
+    private let cardPull: ShelfCardPull
+    private var pileCancellables: Set<AnyCancellable> = []
+    private var savedShelvesSettingObserver: NSObjectProtocol?
     /// Dropped files still being copied or handed over by their app.
     private var pendingDeliveries = 0
     /// The user just picked another shelf from the menu, so it stays up even if empty.
@@ -183,15 +189,17 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// both mutations have completed, then resize the panel once.
     private var dropLayoutMutationInFlight = false
     private var dropInsertionResizePending = false
-    private struct GrabberResizeTransition {
+    private struct TopStripTransition {
         let startHeight: CGFloat
         let targetHeight: CGFloat
-        let startProgress: CGFloat
-        let targetProgress: CGFloat
-        let bottom: CGFloat
+        let start: TopStripProgress
+        let target: TopStripProgress
+        /// The panel's bottom edge while it is held still, nil when the whole card is
+        /// resizing anyway.
+        let bottom: CGFloat?
     }
-    /// Active handle reveal synchronized from the panel's real animated height.
-    private var grabberResizeTransition: GrabberResizeTransition?
+    /// Active strip reveal synchronized from the panel's real animated height.
+    private var topStripTransition: TopStripTransition?
     /// Observes display add/remove/resolution changes so the edge tabs stay correct.
     private var screenObserver: NSObjectProtocol?
     private var preferredScreen: NSScreen?
@@ -317,6 +325,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         promiseMaterializer = FilePromiseMaterializer()
         panel = ShelfPanel(contentRect: Self.initialPanelFrame())
         windowController = ShelfWindowController(panel: panel)
+        cardPull = ShelfCardPull(windowController: windowController)
         dropView = ShelfDropView(frame: panel.contentView?.bounds ?? .zero)
         hostView = ShelfHostView(
             store: store,
@@ -325,6 +334,11 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             arrivals: arrivals,
             smartNames: smartPerch.smartNames,
             routeSuggestions: smartPerch.routeSuggestions
+        )
+        pile = ShelfPileController(
+            card: panel,
+            themeStore: themeStore,
+            thumbnails: hostView.thumbnails
         )
         transformCoordinator = ShelfTransformCoordinator(
             holding: holding,
@@ -398,7 +412,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         // (Unless a free shelf is set to stay when empty — then it remains on screen
         // and shrinks to the empty tile in place.)
         hostView.onWillRemoveLastItem = { [weak self] in
-            guard let self else { return false }
+            guard let self, !self.savedShelves.showsMainOnceEmptied else { return false }
             if self.revealMode == .free {
                 guard !self.keepsEmptyFreeShelf else { return false }
                 self.dismissFreeShelf()
@@ -434,6 +448,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         }
         hostView.onShelfDragBegan = { [weak self] in
             guard let self else { return }
+            self.cardPull.end()
             self.moveShelfReminder.dismiss()
             let moves = UserDefaults.standard.integer(forKey: PerchSettings.shelfMoveCount)
             if moves < MoveShelfReminderPolicy.retireAfterMoves {
@@ -455,8 +470,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             self?.shelfDragDidEnd()
         }
 
-        hostView.onCardHoverChanged = { [weak self] hovered in
-            self?.resizeForGrabberHover(hovered)
+        hostView.onCardHoverChanged = { [weak self] _ in
+            self?.resizeForTopStrip()
         }
         hostView.onHoverRest = { [weak self] in self?.offerMoveShelfReminder() }
         hostView.onHoverRestEnded = { [weak self] in self?.moveShelfReminder.dismiss() }
@@ -707,7 +722,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             // The observer is explicitly delivered on the main queue; stay synchronous
             // with AppKit's resize tick so the outline cannot trail the panel by a frame.
             MainActor.assumeIsolated {
-                self?.syncGrabberRevealToLivePanelSize()
+                self?.syncTopStripToLivePanelSize()
                 self?.syncDockPreviewToLivePanelSize()
             }
         }
@@ -803,7 +818,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                 // next main pass so disabling while hovered animates the live handle
                 // lane closed (and enabling while hovered opens it) from the new state.
                 DispatchQueue.main.async { [weak self] in
-                    self?.reconcileGrabberForCurrentState()
+                    self?.reconcileTopStrip()
                 }
             }
 
@@ -1348,16 +1363,18 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         guard removalResizeInFlight else { return }
         removalResizeInFlight = false
         guard panel.isVisible else {
-            grabberResizeTransition = nil
-            hostView.setGrabberRevealProgress(0)
+            topStripTransition = nil
+            hostView.setTopStrip(desiredTopStrip)
             return
         }
-        if let transition = grabberResizeTransition {
-            hostView.setGrabberRevealProgress(transition.targetProgress)
-            grabberResizeTransition = nil
+        if let transition = topStripTransition {
+            hostView.setTopStrip(transition.target)
+            topStripTransition = nil
             measuredContentHeight = nil
-            resizeToFitVisible(keepingBottomAt: transition.bottom, animated: false)
-            return
+            if let bottom = transition.bottom {
+                resizeToFitVisible(keepingBottomAt: bottom, animated: false)
+                return
+            }
         }
         resizeToFitVisible(animated: false)
     }
@@ -1370,8 +1387,13 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         guard shownEdge != .notch else { return frame }
         let visible = screen.visibleFrame
         let y = panel.frame.maxY - frame.height
-        frame.origin.y = min(max(y, visible.minY + 12), visible.maxY - frame.height - 12)
+        frame.origin.y = min(max(y, lowestCard(above: visible.minY, margin: 12)), visible.maxY - frame.height - 12)
         return frame
+    }
+
+    /// Leaves room for the edges of the pile.
+    private func lowestCard(above bottom: CGFloat, margin: CGFloat) -> CGFloat {
+        ShelfPileLayout.lowestCard(above: bottom, margin: margin, shelves: pile.closedCount)
     }
 
     /// Re-fit the open window to the current content height + width (e.g. after the
@@ -1389,13 +1411,13 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         if animated, !removalResizeInFlight {
             suppressMeasuredHeightResizes()
         }
-        if revealMode == .free {
-            windowController.resize(to: freePanelFrame(), animated: animated)
-            return
-        }
-        guard let screen = Self.liveScreen(shownScreen) else { return }
-        let frame = panelFrame(for: screen, edge: shownEdge)
+        guard let frame = fitFrame() else { return }
         windowController.resize(to: frame, animated: animated)
+    }
+
+    private func fitFrame() -> NSRect? {
+        if revealMode == .free { return freePanelFrame() }
+        return Self.liveScreen(shownScreen).map { panelFrame(for: $0, edge: shownEdge) }
     }
 
     /// Smart Names arrive independently of the item row. Let the row's short label
@@ -1412,93 +1434,101 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         }
     }
 
-    /// Grow or collapse the handle lane while holding both the panel's bottom edge and
-    /// the body viewport fixed. `grabberRevealProgress` is updated from didResize, not a
-    /// separate clock, so SwiftUI consumes exactly the height AppKit adds each frame.
-    private func resizeForGrabberHover(_ hovered: Bool) {
-        guard panel.isVisible, !dismissingFreeShelf else { return }
-        let canShowHandle = themeStore.showsGrabHandle
+    /// Which strips belong above the rows right now: the grab handle only under the pointer,
+    /// and the name of any shelf but the main one.
+    private var desiredTopStrip: TopStripProgress {
+        let showsHandle = hostView.isCardHovered
+            && themeStore.showsGrabHandle
             && (revealMode != .free || !freeShelfLocked)
-        // Capability gates opening, never closing. A setting or lock change can revoke
-        // the handle while its reveal progress is still nonzero.
-        guard !hovered || canShowHandle else { return }
+        return TopStripProgress(
+            grabber: showsHandle ? 1 : 0,
+            title: hostView.interaction.showsShelfTitle ? 1 : 0
+        )
+    }
 
-        let startProgress = hostView.grabberRevealProgress
-        let targetProgress: CGFloat = hovered ? 1 : 0
-        guard abs(startProgress - targetProgress) > 0.0001 else { return }
+    /// Open or close the strips above the rows while holding both the panel's bottom edge
+    /// and the body viewport fixed. `topStrip` is updated from didResize, not a separate
+    /// clock, so SwiftUI consumes exactly the height AppKit adds each frame.
+    private func resizeForTopStrip() {
+        // Against where the strips are headed: a pointer that only brushes the card leaves
+        // before the first frame of the opening it set off.
+        guard panel.isVisible, !dismissingFreeShelf,
+              (topStripTransition?.target ?? hostView.topStrip) != desiredTopStrip else { return }
 
         measuredContentHeight = nil
         suppressMeasuredHeightResizes()
-        // The estimate reads the desired hover state that ShelfHostView already flipped.
         let target: NSRect
         let bottom: CGFloat
         if revealMode == .edge, previewedDockTarget != nil,
            let screen = Self.liveScreen(shownScreen) {
             // A card already traveling into a dock must retain that canonical landing;
-            // its deliberate position motion is separate from the handle/body contract.
+            // its deliberate position motion is separate from the strip/body contract.
             target = panelFrame(for: screen, edge: shownEdge)
             bottom = target.minY
         } else {
             bottom = panel.frame.minY
             target = frameToFitVisible(keepingBottomAt: bottom)
         }
-        grabberResizeTransition = GrabberResizeTransition(
-            startHeight: panel.frame.height,
-            targetHeight: target.height,
-            startProgress: startProgress,
-            targetProgress: targetProgress,
-            bottom: bottom
-        )
-        if abs(target.height - panel.frame.height) < 0.001 {
-            hostView.setGrabberRevealProgress(targetProgress)
-            grabberResizeTransition = nil
-            return
-        }
+        beginTopStripTransition(toHeight: target.height, bottom: bottom)
         windowController.resize(to: target, animated: true)
     }
 
-    /// Reconcile the progress-driven handle after a capability change that does not
-    /// itself generate a mouse-enter/exit event (settings, locking, or re-docking).
-    private func reconcileGrabberForCurrentState() {
-        let canShowHandle = themeStore.showsGrabHandle
-            && (revealMode != .free || !freeShelfLocked)
-        let shouldShow = hostView.isCardHovered && canShowHandle
+    /// Let the strips follow the panel to `height`, or just set them when it is already
+    /// that tall.
+    private func beginTopStripTransition(toHeight height: CGFloat, bottom: CGFloat?) {
+        guard abs(height - panel.frame.height) >= 0.001 else {
+            hostView.setTopStrip(desiredTopStrip)
+            topStripTransition = nil
+            return
+        }
+        topStripTransition = TopStripTransition(
+            startHeight: panel.frame.height,
+            targetHeight: height,
+            start: hostView.topStrip,
+            target: desiredTopStrip,
+            bottom: bottom
+        )
+    }
+
+    /// Reconcile the strips after a change that does not itself generate a mouse-enter or
+    /// exit event (settings, locking, or re-docking).
+    private func reconcileTopStrip() {
         measuredContentHeight = nil
-        let targetProgress: CGFloat = shouldShow ? 1 : 0
-        if abs(hostView.grabberRevealProgress - targetProgress) > 0.0001 {
-            resizeForGrabberHover(shouldShow)
+        if hostView.topStrip != desiredTopStrip {
+            resizeForTopStrip()
         } else {
             resizeToFitVisible()
         }
     }
 
-    /// Map the panel's current animation height onto the handle-lane reveal. Because
-    /// both share the same fraction, the body below remains exactly the same height.
-    private func syncGrabberRevealToLivePanelSize() {
-        guard let transition = grabberResizeTransition else { return }
-        let heightDelta = transition.targetHeight - transition.startHeight
-        guard abs(heightDelta) > 0.001 else {
-            hostView.setGrabberRevealProgress(transition.targetProgress)
-            return
-        }
-        let fraction = min(max((panel.frame.height - transition.startHeight) / heightDelta, 0), 1)
-        let progress = transition.startProgress
-            + (transition.targetProgress - transition.startProgress) * fraction
-        hostView.setGrabberRevealProgress(progress)
+    /// Map the panel's current animation height onto the strips. Because both share the
+    /// same fraction, the body below remains exactly the same height.
+    private func syncTopStripToLivePanelSize() {
+        guard let transition = topStripTransition else { return }
+        let fraction = (panel.frame.height - transition.startHeight)
+            / (transition.targetHeight - transition.startHeight)
+        hostView.setTopStrip(transition.start.moved(toward: transition.target, by: fraction))
     }
 
     private func frameToFitVisible(keepingBottomAt bottom: CGFloat) -> NSRect {
         if revealMode == .free {
             var target = freePanelFrame()
             target.origin.y = bottom
-            target = Self.clampedOnScreen(target, on: Self.screenForFrame(target))
+            if let screen = Self.screenForFrame(target) {
+                target.origin.y = Self.floatingCardBottom(
+                    keeping: bottom,
+                    height: target.height,
+                    floor: freeBottomFloor(screen: screen, visible: screen.visibleFrame),
+                    ceiling: screen.visibleFrame.maxY - 8
+                )
+            }
             freeTopLeft = NSPoint(x: target.minX, y: target.maxY)
             return target
         }
         guard let screen = Self.liveScreen(shownScreen) else { return panel.frame }
         var target = panelFrame(for: screen, edge: shownEdge)
         target.origin.y = bottom
-        return Self.clampedOnScreen(target, on: screen)
+        return clampedOnScreen(target, on: screen)
     }
 
     /// Keep a frame whose vertical position was pinned — to a held bottom edge, rather
@@ -1510,12 +1540,20 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// afterwards keeps the contract for every size that fits and gives up the pin only
     /// when honoring it would put content where it cannot be seen. Mirrors the clamp in
     /// `removalFrameKeepingTop`.
-    private static func clampedOnScreen(_ frame: NSRect, on screen: NSScreen?) -> NSRect {
+    /// Where a floating card's bottom goes when its height changes: nowhere, unless its top
+    /// would leave the screen.
+    nonisolated static func floatingCardBottom(
+        keeping bottom: CGFloat, height: CGFloat, floor: CGFloat, ceiling: CGFloat
+    ) -> CGFloat {
+        min(bottom, max(floor, ceiling - height))
+    }
+
+    private func clampedOnScreen(_ frame: NSRect, on screen: NSScreen?) -> NSRect {
         guard let screen else { return frame }
         let visible = screen.visibleFrame
         var result = frame
-        result.size.height = min(result.height, visible.height - 24)
-        let lowerBound = visible.minY + 12
+        let lowerBound = lowestCard(above: visible.minY, margin: 12)
+        result.size.height = min(result.height, visible.maxY - 12 - lowerBound)
         let upperBound = visible.maxY - result.height - 12
         result.origin.y = min(max(result.minY, lowerBound), max(lowerBound, upperBound))
         return result
@@ -1645,6 +1683,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private func applyDragMousePolicy() {
         let live = dragSessionLive
         windowController.dragSessionActive = live
+        pile.setDragActive(live)
         let accepts = ShelfMouseEventPolicy.edgeStripAcceptsMouseEvents(dragActive: live)
         for strip in edgeStrips {
             strip.setAcceptsMouseEvents(accepts)
@@ -1665,7 +1704,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private var canToggleEdgeShelf: Bool {
         shelvesOnEdgeTouch && usesEdgeDock
             && !dragSessionLive && dragOutDockedFrame == nil
-            && !arrivalPreviewFollowsPointer && !hostView.holdsShelfOpen
+            && !arrivalPreviewFollowsPointer && !holdsShelfOpen
             && (windowController.isFullyRevealed || shelvedStrip != nil)
     }
 
@@ -1770,7 +1809,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             dragInFlight: dragSessionLive,
             shelfDragInFlight: dragOutDockedFrame != nil,
             arrivalPreviewActive: arrivalPreviewFollowsPointer,
-            contextMenuOpen: hostView.holdsShelfOpen
+            contextMenuOpen: holdsShelfOpen
         )
     }
 
@@ -2009,7 +2048,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         let screen = Self.liveScreen(summonScreen)
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
         let width = min(cardWidth(for: freeSourceEdge), visible.width - 16)
-        let usable = visible.height - 24
+        let usable = visible.maxY - 12 - lowestCard(above: visible.minY, margin: 12)
         let height = min(
             usesSquareStack ? width : max(fittedContentHeight(), themeStore.heightFraction * usable),
             usable
@@ -2029,21 +2068,23 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         // may sit level with the Dock, beside it (overlapping the Dock itself just
         // puts the card behind it — still the user's call). The ceiling keeps the
         // visible frame so the card never slides under the menu bar.
-        let y = min(max(anchor.y - height, Self.freeBottomFloor(screen: screen, visible: visible)),
+        let y = min(max(anchor.y - height, freeBottomFloor(screen: screen, visible: visible)),
                     visible.maxY - height - 8)
         return NSRect(x: x, y: y, width: width, height: height)
     }
 
     /// The lowest y a free card may occupy: 8pt above the true screen bottom, so
     /// "next to the Dock, at its level" is a valid parking spot. Shared by
-    /// `freePanelFrame` and the lock re-fit so they can never disagree.
-    private static func freeBottomFloor(screen: NSScreen?, visible: NSRect) -> CGFloat {
-        (screen?.frame.minY ?? visible.minY) + 8
+    /// `freePanelFrame` and the lock re-fit so they can never disagree. Higher when there is a
+    /// pile to fit underneath.
+    private func freeBottomFloor(screen: NSScreen?, visible: NSRect) -> CGFloat {
+        lowestCard(above: screen?.frame.minY ?? visible.minY, margin: 8)
     }
 
     /// Remember the user's chosen position after they drag the free shelf by its handle.
     private func captureFreeOrigin() {
-        guard revealMode == .free, dockAttachment == nil, panel.isVisible else { return }
+        guard revealMode == .free, dockAttachment == nil, panel.isVisible,
+              cardPull.restingFrame == nil else { return }
         freeTopLeft = NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
     }
 
@@ -2189,7 +2230,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
 
         switch dock.orientation {
         case .horizontal:
-            let y = screen.minY + inset
+            let y = lowestCard(above: screen.minY, margin: inset)
             shownCandidates = [
                 (.dockLeading, NSPoint(x: dock.frame.minX - gap - size.width, y: y)),
                 (.dockTrailing, NSPoint(x: dock.frame.maxX + gap, y: y))
@@ -2290,7 +2331,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             edge: edge,
             contentHeight: panel.frame.height,
             width: panel.frame.width,
-            centerY: nil
+            centerY: nil,
+            shelvesUnderneath: pile.closedCount
         )
         self.previewedDockTarget = DockSnapTarget(
             screen: previewedDockTarget.screen,
@@ -2377,7 +2419,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                   self.revealMode == .edge,
                   self.shownScreen == target.screen,
                   self.shownEdge == edge else { return }
-            self.reconcileGrabberForCurrentState()
+            self.reconcileTopStrip()
             self.startRetractWatcher()
         }
         NSLog("Perch snapped free shelf to \(edge.rawValue) edge")
@@ -2545,7 +2587,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         freeShelfLocked.toggle()
         if freeShelfLocked { shelfIsSettingsPreview = false }
         hostView.setLockedInPlace(freeShelfLocked)
-        reconcileGrabberForCurrentState()
+        reconcileTopStrip()
     }
 
     /// Clear away a shelf that exists only as the settings Appearance preview (the tab
@@ -2826,12 +2868,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// at one row, trapping the remaining ghosts inside a constrained ScrollView.
     private func contentHeight(for itemCount: Int) -> CGFloat {
         // This is the desired final height; live intermediate geometry comes from
-        // `grabberRevealProgress` synchronized with the window animation.
-        let showsGrabber = hostView.isCardHovered
-            && themeStore.showsGrabHandle
-            && (revealMode != .free || !freeShelfLocked)
-        let topStrip = (showsGrabber ? RowMetrics.grabberZoneHeight : 0)
-            + hostView.interaction.shelfTitleHeight
+        // `topStrip` synchronized with the window animation.
+        let topStrip = desiredTopStrip.height
         let ghostCount = arrivals.suppressed ? 0 : arrivals.visibleGhosts.count
         let rowCount = itemCount + ghostCount + hostView.transformPlaceholderCount
         guard rowCount > 0 else {
@@ -2865,7 +2903,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             edge: edge,
             contentHeight: height,
             width: width,
-            centerY: nil
+            centerY: nil,
+            shelvesUnderneath: pile.closedCount
         )
     }
 
@@ -2904,7 +2943,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private func cardWidth(for edge: ShelfEdge) -> CGFloat {
         max(
             rowsWidth(for: edge),
-            RowMetrics.minimumCardWidth(shelfTitle: hostView.interaction.shelfTitle?.name)
+            RowMetrics.minimumCardWidth(shelfTitle: hostView.interaction.shelfTitle)
         )
     }
 
@@ -2985,7 +3024,10 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// The floating-card frame on a given screen + edge: inset from that edge so the
     /// edge tab's catch zone (wider than the margin) still overlaps the panel — no
     /// dead zone on the hand-off. Height tracks the content, capped to the screen.
-    private static func panelFrame(for screen: NSScreen, edge: ShelfEdge, contentHeight: CGFloat, width: CGFloat, centerY: CGFloat?) -> NSRect {
+    private static func panelFrame(
+        for screen: NSScreen, edge: ShelfEdge, contentHeight: CGFloat, width: CGFloat, centerY: CGFloat?,
+        shelvesUnderneath: Int = 0
+    ) -> NSRect {
         let visibleFrame = screen.visibleFrame
 
         if edge == .notch {
@@ -3003,16 +3045,18 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         let margin: CGFloat = 12
         let width = min(width, visibleFrame.width - margin)
         // Grow freely to fit the contents; only the physical screen height bounds it.
-        let height = min(contentHeight, visibleFrame.height - 24)
+        let lowerBound = ShelfPileLayout.lowestCard(
+            above: visibleFrame.minY, margin: 12, shelves: shelvesUnderneath
+        )
+        let height = min(contentHeight, visibleFrame.maxY - 12 - lowerBound)
         // Anchor on the cursor's Y when we have one (so the card opens beside the drag),
         // clamped to stay fully on-screen; otherwise fall back to vertical center.
         let y: CGFloat
         if let centerY {
-            let lowerBound = visibleFrame.minY + 12
             let upperBound = visibleFrame.maxY - height - 12
             y = min(max(centerY - height / 2, lowerBound), max(lowerBound, upperBound))
         } else {
-            y = visibleFrame.minY + (visibleFrame.height - height) / 2
+            y = max(visibleFrame.minY + (visibleFrame.height - height) / 2, lowerBound)
         }
         let x = edge == .left ? visibleFrame.minX + margin : visibleFrame.maxX - width - margin
 
@@ -3400,7 +3444,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         pointerInRegion = false
         // A context menu open over the shelf keeps it alive even as the pointer wanders
         // into submenus outside the card.
-        if hostView.holdsShelfOpen { return }
+        if holdsShelfOpen { return }
         // An empty card has nothing holding it out, and an unused hover reveal is taken
         // back however much sits on it. `scheduleRetract` re-checks the full policy.
         guard store.items.isEmpty || revealProvenance == .unusedHover else { return }
@@ -3449,11 +3493,13 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         retractWatcher = nil
     }
 
-    /// Whether the cursor is within the keep-open corridor: the card, any tab, or the
+    /// Whether the cursor is within the keep-open corridor: the card, its pile, any tab, or the
     /// span bridging the active tab to the (centered) card — so carrying a drag from the
     /// tab across the gap to the card never reads as "left the shelf" (screen coords).
     private func pointerOverShelfOrTab(_ point: NSPoint) -> Bool {
-        if keepAliveRegion().contains(point) { return true }
+        if keepAliveRegion().contains(point) || pile.occupiedFrames.contains(where: { $0.contains(point) }) {
+            return true
+        }
         return pointerOverEdgeCatchZone(point)
     }
 
@@ -3476,7 +3522,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// pointer is hovering it).
     private func shelfContentDidChange(isEmpty: Bool) {
         if isEmpty {
-            guard !openingAnotherShelf else { return }
+            guard !openingAnotherShelf, !savedShelves.showsMainOnceEmptied else { return }
             // A free shelf lives until it empties (the last item left) — then it's done,
             // unless "Keep Open When Empty" pins it in place as the empty drop tile.
             if revealMode == .free {
@@ -3491,7 +3537,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             } else if !pointerInRegion {
                 scheduleRetract()
             }
-        } else {
+        } else if !savedShelves.isLeavingEmptied || panel.isVisible {
             // Content arriving on the shelf is a reason for it to be out in its own right,
             // whatever opened it.
             markRevealUsed()
@@ -3704,9 +3750,11 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             isFreeFloating: revealMode == .free,
             isEmpty: store.items.isEmpty,
             pointerInKeepAliveRegion: pointerInKeepAliveRegion,
-            contextMenuOpen: hostView.holdsShelfOpen
+            contextMenuOpen: holdsShelfOpen
         )
     }
+
+    private var holdsShelfOpen: Bool { hostView.holdsShelfOpen || pile.holdsShelfOpen }
 
     // MARK: Saved shelves
 
@@ -3725,8 +3773,9 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         }
         savedShelves.willSwitch = { [weak self] keepsShelfUp in
             guard let self else { return }
-            self.openingAnotherShelf = keepsShelfUp
+            // First, since saving a name still being typed ends in a `didSwitch` of its own.
             self.hostView.prepareForShelfSwitch()
+            self.openingAnotherShelf = keepsShelfUp
         }
         savedShelves.didSwitch = { [weak self] keepsShelfUp in
             self?.shelfDidSwitch(keepsShelfUp: keepsShelfUp)
@@ -3735,20 +3784,162 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             self?.hostView.interaction.shelfTitle = title
         }
         savedShelves.renameInPlace = { [weak self] in self?.hostView.beginShelfRename() ?? false }
+        savedShelves.pileChanged = { [weak self] in self?.pile.reload() }
         hostView.onRenameShelfRequested = { [weak self] in self?.savedShelves.renameOpenShelf() }
         hostView.onRenameShelf = { [weak self] name in self?.savedShelves.renameOpenShelf(to: name) }
-        hostView.makeShelfSwitcherMenu = { [weak self] in
-            self.flatMap { SavedShelvesMenu.makeSwitcher(for: $0.savedShelves) }
-        }
+        connectPile()
         let makeItem = { [weak self] () -> NSMenuItem? in
             self.flatMap { SavedShelvesMenu.makeItem(for: $0.savedShelves) }
+        }
+        savedShelvesSettingObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.savedShelves.settingsDidChange() }
         }
         hostView.makeShelvesMenuItem = makeItem
         menuBarIcon.makeShelvesMenuItem = makeItem
     }
 
+    private func connectPile() {
+        pile.shelves = { [weak self] in self?.savedShelves.pile() ?? [] }
+        pile.button = { [weak self] in
+            self.flatMap { $0.hostView.interaction.shelfButton(isEmpty: $0.store.items.isEmpty) }
+        }
+        pile.isHovered = { [weak self] in self?.hostView.interaction.isCardHovered ?? false }
+        pile.side = { [weak self] in
+            guard let self, self.revealMode == .edge else { return .center }
+            switch self.shownEdge {
+            case .left: return .left
+            case .right: return .right
+            case .notch: return .center
+            }
+        }
+        pile.onButton = { [weak self] in self?.pressShelfButton($0) }
+        pile.onOpen = { [weak self] id in
+            guard let self, !self.beepsIfBusy() else { return }
+            self.markRevealUsed()
+            // The list is about to go from under the pointer, which mustn't hide the shelf.
+            let clicked = self.panel.frame.union(self.pile.pilePanel.frame)
+            self.savedShelves.open(id)
+            self.hostView.shelfChangedUnderClick(renamesOnDoubleClick: id != nil)
+            self.pile.holdPointer(at: clicked, catchesScrolls: false)
+        }
+        pile.onRename = { [weak self] in self?.savedShelves.rename($0, to: $1) }
+        pile.onRenameOpenShelf = { [weak self] in self?.savedShelves.renameOpenShelf() }
+        pile.onDelete = { [weak self] id in
+            guard let self, !self.beepsIfBusy() else { return }
+            self.markRevealUsed()
+            self.savedShelves.delete(id)
+        }
+        pile.onLetGo = { [weak self] in self?.contextMenuDidClose() }
+        pile.onPointerEntered = { [weak self] in
+            self?.pointerDidEnterShelf()
+            self?.hostView.pointerEnteredPile()
+        }
+        pile.onPointerLeft = { [weak self] in
+            self?.hostView.pointerMayHaveLeft()
+            self?.pointerDidExitShelf(duringDrag: false)
+        }
+        hostView.pointerIsOnPile = { [weak self] in
+            self?.pile.occupiedFrames.contains { $0.contains(NSEvent.mouseLocation) } ?? false
+        }
+        hostView.onScroll = { [weak self] in self?.handleSwipe($0) ?? false }
+        pile.onScroll = { [weak self] in self?.handleSwipe($0) ?? false }
+        // While the card gives way, the pile stays where it is.
+        cardPull.onChange = { [weak self] in self?.pile.setRestingCard($0) }
+        windowController.onPhaseChange = { [weak self] in self?.pile.cardPhaseDidChange($0, isPeeking: $1) }
+
+        // Published before the change; the button reads the state after it.
+        hostView.interaction.$isCardHovered.map { _ in () }
+            .merge(with: hostView.interaction.$shelfTitle.map { _ in () }, store.$items.map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.pile.hoverDidChange() }
+            .store(in: &pileCancellables)
+        themeStore.$style.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.pile.reload() }
+            .store(in: &pileCancellables)
+    }
+
+    /// Files still arriving would end up on the wrong shelf.
+    private func beepsIfBusy() -> Bool {
+        guard savedShelves.isBusy() else { return false }
+        NSSound.beep()
+        return true
+    }
+
+    private func pressShelfButton(_ button: ShelfTitle.Button) {
+        guard !beepsIfBusy() else { return }
+        markRevealUsed()
+        let card = panel.frame
+        let picture = button == .newShelf ? ShelfCardFlight.picture(of: panel) : nil
+        switch button {
+        case .newShelf: savedShelves.newShelf()
+        case .main: savedShelves.open(nil)
+        }
+        hostView.shelfChangedUnderClick(renamesOnDoubleClick: false)
+        pile.holdPointer(at: card.union(pile.buttonPanel.frame), catchesScrolls: false)
+        // Down to where the card, now empty, will have its first edge.
+        guard let picture, store.items.isEmpty, let target = fitFrame() else { return }
+        let edge = ShelfPileLayout(
+            count: max(1, pile.closedCount), card: target, cornerRadius: 0, screen: target, side: .center
+        ).tucked[0]
+        ShelfCardFlight.sink(
+            picture, from: card, to: edge, under: panel, theme: themeStore.theme
+        )
+    }
+
+    // MARK: Swiping between shelves
+
+    private func handleSwipe(_ event: NSEvent) -> Bool {
+        guard panel.isVisible, pile.entries.count > 1 else { return false }
+        let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+        let result = swipe.handle(
+            ShelfSwipeTracker.Input(
+                phase: event.phase,
+                momentumPhase: event.momentumPhase,
+                deltaX: event.scrollingDeltaX * scale,
+                deltaY: event.scrollingDeltaY * scale,
+                time: event.timestamp
+            ),
+            canStep: { pile.entries.neighbor($0) != nil }
+        )
+        switch result {
+        case .notASwipe: return false
+        case .swallowed: break
+        case let .pull(distance):
+            if !hostView.isDraggingShelf { cardPull.pull(by: distance) }
+        case .release: cardPull.letGo()
+        case let .step(step): stepThroughPile(step)
+        }
+        return true
+    }
+
+    private func stepThroughPile(_ step: Int) {
+        guard let next = pile.entries.neighbor(step), !beepsIfBusy() else {
+            cardPull.letGo()
+            return
+        }
+        markRevealUsed()
+        let pulled = panel.frame
+        let picture = ShelfCardFlight.picture(of: panel)
+        cardPull.end()
+        let card = panel.frame
+        pile.setSpread(false)
+        savedShelves.open(next.shelfID)
+        pile.holdPointer(at: card, catchesScrolls: true)
+        if let picture {
+            ShelfCardFlight.throwAside(
+                picture, from: pulled, direction: step > 0 ? -1 : 1, over: panel, theme: themeStore.theme
+            )
+        }
+    }
+
     private func shelfDidSwitch(keepsShelfUp: Bool) {
         openingAnotherShelf = false
+        if keepsShelfUp { hostView.interaction.restOnMain() }
         smartPerch.loadExistingState()
         refreshArrivals()
         if keepsShelfUp, !panel.isVisible {
@@ -3757,8 +3948,17 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         if store.items.isEmpty, !panel.isVisible {
             shelvedStrip = nil
         }
+        if savedShelves.isLeavingEmptied, panel.isVisible {
+            pile.holdPointer(at: panel.frame, catchesScrolls: false)
+        }
         // The last measurement belongs to the other shelf's rows.
         measuredContentHeight = nil
+        guard panel.isVisible, let frame = fitFrame() else {
+            hostView.setTopStrip(desiredTopStrip)
+            return
+        }
+        // Coming home, the name folds away as the card finds its new size.
+        beginTopStripTransition(toHeight: frame.height, bottom: nil)
         resizeToFitVisible()
     }
 

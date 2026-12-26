@@ -62,7 +62,7 @@ extension HoldingDirectory {
         root.appendingPathComponent("shelves", isDirectory: true)
     }
 
-    /// A saved shelf's name and creation date. Absent from the normal shelf.
+    /// A saved shelf's name and creation date. Absent from the main shelf.
     var shelfFile: URL {
         root.appendingPathComponent("shelf.json", isDirectory: false)
     }

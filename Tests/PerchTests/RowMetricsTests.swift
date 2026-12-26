@@ -2,30 +2,30 @@ import XCTest
 @testable import Perch
 
 final class RowMetricsTests: XCTestCase {
-    func testTheShelfNameHugsItsTextAndStaysInsideTheCard() {
-        let short = RowMetrics.shelfTitleRect(name: "Taxes", cardWidth: 300, top: 16)
-        let long = RowMetrics.shelfTitleRect(name: "College applications", cardWidth: 300, top: 16)
-        let cramped = RowMetrics.shelfTitleRect(name: "College applications", cardWidth: 80, top: 0)
-
-        XCTAssertLessThan(short.width, long.width)
-        XCTAssertEqual(short.midX, 150, accuracy: 0.01)
-        XCTAssertGreaterThanOrEqual(short.minY, 16)
-        XCTAssertLessThanOrEqual(short.maxY, 16 + RowMetrics.shelfTitleHeight)
-        XCTAssertGreaterThan(cramped.minX, 0)
-        XCTAssertLessThan(cramped.maxX, 80)
+    func testTheShelfNameSitsInItsStripAtEveryCardWidth() {
+        for name in ["Taxes", "College applications for spring"] {
+            for width in [CGFloat(80), 107, 160, 300] {
+                let frame = RowMetrics.shelfTitleFrame(name: name, cardWidth: width, top: 16)
+                XCTAssertEqual(frame.minX, RowMetrics.shelfTitleMargin)
+                XCTAssertLessThanOrEqual(frame.maxX, width - RowMetrics.shelfTitleMargin)
+                XCTAssertGreaterThanOrEqual(frame.minY, 16)
+                XCTAssertLessThanOrEqual(frame.maxY, 16 + RowMetrics.shelfTitleHeight)
+            }
+        }
     }
 
     func testTheCardIsWideEnoughForTheShelfNameUpToALimit() {
-        let name = "Normal Shelf"
-        let width = RowMetrics.minimumCardWidth(shelfTitle: name)
-        let roomy = RowMetrics.shelfTitleRect(name: name, cardWidth: 1000, top: 0).width
-
+        func width(_ name: String) -> CGFloat {
+            RowMetrics.minimumCardWidth(shelfTitle: ShelfTitle(name: name, isMain: false, offersNew: true))
+        }
         XCTAssertGreaterThanOrEqual(
-            RowMetrics.shelfTitleRect(name: name, cardWidth: width, top: 0).width, roomy
+            RowMetrics.shelfTitleFrame(name: "Taxes", cardWidth: width("Taxes"), top: 0).width,
+            RowMetrics.shelfTitleFrame(name: "Taxes", cardWidth: 1000, top: 0).width
         )
+        XCTAssertLessThanOrEqual(width(String(repeating: "long name ", count: 30)), 200)
         XCTAssertEqual(RowMetrics.minimumCardWidth(shelfTitle: nil), 0)
-        XCTAssertLessThanOrEqual(
-            RowMetrics.minimumCardWidth(shelfTitle: String(repeating: "long name ", count: 30)), 180
+        XCTAssertEqual(
+            RowMetrics.minimumCardWidth(shelfTitle: ShelfTitle(name: "", isMain: true, offersNew: true)), 0
         )
     }
 

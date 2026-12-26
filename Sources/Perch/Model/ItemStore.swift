@@ -40,6 +40,8 @@ final class ItemStore: ObservableObject {
     /// silence them as recent-arrival offers (the shelf must never offer back a file
     /// the user just put down).
     var onFilesRestored: (([URL]) -> Void)?
+    /// A failed drag-out put its item back on a shelf that isn't open.
+    var onItemPutBackElsewhere: () -> Void = {}
 
     init(holding: HoldingDirectory) {
         self.holding = holding
@@ -105,20 +107,15 @@ final class ItemStore: ObservableObject {
         contents.indexedIDs = orderedIDs
         for id in orderedIDs {
             let itemDir = holding.itemDir(id)
-            let metaURL = itemDir.appendingPathComponent("meta.json", isDirectory: false)
             do {
-                let metadata = try JSONDecoder().decode(
-                    ItemMetadata.self,
-                    from: Data(contentsOf: metaURL)
-                )
-                contents.items.append(StoredItem(metadata: metadata, directoryURL: itemDir))
+                contents.items.append(try item(id, in: holding))
             } catch {
                 // Only treat this as recoverable damage while the directory is still
                 // there. An index entry whose directory is simply gone is stale
                 // bookkeeping, not a file we could lose.
                 if FileManager.default.fileExists(atPath: itemDir.path) {
                     contents.protectedIDs.insert(id)
-                    NSLog("Perch could not read \(metaURL.path): \(error); preserving its files")
+                    NSLog("Perch could not read \(itemDir.path)/meta.json: \(error); preserving its files")
                 }
             }
         }
@@ -129,6 +126,15 @@ final class ItemStore: ObservableObject {
             )
         }
         return contents
+    }
+
+    private static func item(_ id: UUID, in holding: HoldingDirectory) throws -> StoredItem {
+        let directory = holding.itemDir(id)
+        let metadata = try JSONDecoder().decode(
+            ItemMetadata.self,
+            from: Data(contentsOf: directory.appendingPathComponent("meta.json", isDirectory: false))
+        )
+        return StoredItem(metadata: metadata, directoryURL: directory)
     }
 
     /// Enter degraded mode and adopt every `items/<uuid>/` directory as protected. Used
@@ -163,6 +169,15 @@ final class ItemStore: ObservableObject {
 
     static func items(in holding: HoldingDirectory) -> [StoredItem] {
         read(holding).items
+    }
+
+    /// The first items of a shelf, without reading the rest.
+    static func firstItems(_ count: Int, in holding: HoldingDirectory) -> [StoredItem] {
+        var found: [StoredItem] = []
+        for id in itemIDs(in: holding) where found.count < count {
+            if let item = try? item(id, in: holding) { found.append(item) }
+        }
+        return found
     }
 
     /// The items a shelf holds, in order: every indexed folder still on disk, or every
@@ -721,10 +736,13 @@ final class ItemStore: ObservableObject {
               FileManager.default.fileExists(atPath: item.directoryURL.path) else { return }
         let owner = HoldingDirectory(owningItemAt: item.directoryURL)
         guard owner.isSameShelf(as: holding) else {
-            // Another shelf was opened since; the item goes back to the one it left.
+            // Another shelf was opened since; the item goes back to the one it left, which
+            // comes back too if it was removed meanwhile.
             let others = Self.itemIDs(in: owner).filter { $0 != item.id }
             do {
                 try Self.writeIndex([item.id] + others, to: owner)
+                try? FileManager.default.removeItem(at: owner.removedMarker)
+                onItemPutBackElsewhere()
             } catch {
                 NSLog("Perch could not put \(item.id.uuidString) back on its shelf: \(error)")
             }

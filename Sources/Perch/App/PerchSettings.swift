@@ -36,6 +36,10 @@ enum PerchSettings {
     /// values that produced it, and those values now land on `wide` without help.
     static let squarePresetSelected = "Perch.SquarePresetSelected"
     static let snapBesideDock = "Perch.SnapBesideDock"
+    /// Keeping more than one shelf and switching between them. Defaults on.
+    static let savedShelves = "Perch.SavedShelves"
+    /// The saved shelf left open, by id; absent for the main shelf.
+    static let openSavedShelf = "Perch.OpenSavedShelf"
 
     // MARK: - Behavior
 
@@ -89,10 +93,6 @@ enum PerchSettings {
 
     /// Whether the Labs pane is visible. Off until the user asks for it.
     static let labsUnlocked = "Perch.LabsUnlocked"
-    /// Setting a whole shelf aside and coming back to it. Defaults off.
-    static let savedShelves = "Perch.SavedShelves"
-    /// The saved shelf left open, by id; absent for the normal shelf.
-    static let openSavedShelf = "Perch.OpenSavedShelf"
 
     // MARK: - Clipboard
 

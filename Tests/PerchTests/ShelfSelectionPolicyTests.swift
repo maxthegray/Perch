@@ -89,4 +89,22 @@ final class ShelfSelectionPolicyTests: XCTestCase {
 
         XCTAssertEqual(reordered, ["a", "b", "c", "d"])
     }
+
+    /// The ✕ shows on every row a click on it would act on.
+    @MainActor
+    func testAnActionReachesTheWholeSelectionOnlyFromInsideIt() {
+        let state = RowInteractionState()
+        let ids = (0..<4).map { _ in UUID() }
+        XCTAssertEqual(state.actionItemIDs, [])
+
+        state.clickSelection(ids[0], modifier: .plain, orderedItemIDs: ids)
+        state.clickSelection(ids[2], modifier: .command, orderedItemIDs: ids)
+        XCTAssertEqual(state.actionItemIDs, [], "nothing is under the pointer")
+
+        state.hoveredItemID = ids[2]
+        XCTAssertEqual(state.actionItemIDs, [ids[0], ids[2]])
+        state.hoveredItemID = ids[1]
+        XCTAssertEqual(state.actionItemIDs, [ids[1]])
+        XCTAssertEqual(state.itemIDs(actedOnFrom: ids[0]), [ids[0], ids[2]])
+    }
 }

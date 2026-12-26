@@ -69,6 +69,14 @@ final class RowInteractionState: ObservableObject {
     @Published private(set) var selectedItemIDs: Set<UUID> = []
     private var selectionPolicy = ShelfSelectionPolicy<UUID>()
 
+    /// An action on a selected row applies to the whole selection.
+    func itemIDs(actedOnFrom itemID: UUID) -> Set<UUID> {
+        selectedItemIDs.contains(itemID) ? selectedItemIDs : [itemID]
+    }
+
+    /// What the button on the row under the pointer would act on.
+    var actionItemIDs: Set<UUID> { hoveredItemID.map(itemIDs(actedOnFrom:)) ?? [] }
+
     /// Items currently being dragged to reorder (lifted styling).
     @Published var draggingItemIDs: Set<UUID> = []
 
@@ -110,12 +118,14 @@ final class RowInteractionState: ObservableObject {
 
     /// True while the pointer is anywhere over the card. A movable card keeps a stable
     /// handle reveal in sync with the panel's live resize.
-    @Published var isCardHovered = false
+    @Published var isCardHovered = false {
+        didSet { if !isCardHovered { isMainAtRest = false } }
+    }
 
-    /// Live 0...1 progress of the handle lane. The controller derives this from the
-    /// panel's actual animated height so each point added above is consumed by the lane,
+    /// Live progress of the strips above the rows. The controller derives this from the
+    /// panel's actual animated height so each point added above is consumed by a strip,
     /// leaving the shelf body and rows pixel-stationary.
-    @Published var grabberRevealProgress: CGFloat = 0
+    @Published var topStrip = TopStripProgress()
 
     /// True while the shelf is free-floating (torn off an edge or cursor-summoned).
     /// A free card remains movable regardless of the docked "Dragging Enabled" toggle,
@@ -126,11 +136,44 @@ final class RowInteractionState: ObservableObject {
     /// whole-card drags are refused until it's unlocked or closed.
     @Published var isLockedInPlace = false
 
-    /// The open shelf's name, drawn above the rows. Nil until a shelf has been saved.
-    @Published var shelfTitle: ShelfTitle?
-    @Published var isShelfTitleHovered = false
+    /// The open shelf's name, drawn above the rows. Nil while there is only the one shelf.
+    @Published var shelfTitle: ShelfTitle? {
+        didSet { shelfTitleDidChange(from: oldValue) }
+    }
+    /// Counts arrivals on the main shelf from another one, which it answers by settling.
+    @Published private(set) var homecomings = 0
+    /// See `restOnMain()`.
+    @Published private var isMainAtRest = false
+
+    /// Main is just its rows. Other shelves always say where you are.
+    var showsShelfTitle: Bool { shelfTitle?.isMain == false }
+
+    /// What the round button under the card does, or nil while it is hidden.
+    func shelfButton(isEmpty: Bool) -> ShelfTitle.Button? {
+        guard isCardHovered, !isMainAtRest else { return nil }
+        return shelfTitle?.button(isEmpty: isEmpty)
+    }
+
+    private func shelfTitleDidChange(from previous: ShelfTitle?) {
+        if showsShelfTitle {
+            isMainAtRest = false
+            topStrip.title = 1
+        } else if shelfTitle == nil {
+            topStrip.title = 0
+        }
+        guard shelfTitle?.isMain == true, previous?.isMain == false else { return }
+        restOnMain()
+        homecomings += 1
+    }
+
+    /// The click that got here leaves the pointer on the card, which must not bring the
+    /// button straight back.
+    func restOnMain() {
+        guard shelfTitle?.isMain == true else { return }
+        isMainAtRest = isCardHovered
+    }
+
     @Published var isRenamingShelf = false
-    var shelfTitleHeight: CGFloat { shelfTitle == nil ? 0 : RowMetrics.shelfTitleHeight }
 
     /// What the modifier currently held over the card would do, shown as motion.
     @Published var modifierHint: ModifierHint = .none
@@ -231,6 +274,25 @@ final class RowInteractionState: ObservableObject {
     }
 }
 
+/// How far the strips above the rows are open, from 0 to 1.
+struct TopStripProgress: Equatable {
+    var grabber: CGFloat = 0
+    var title: CGFloat = 0
+
+    var height: CGFloat {
+        RowMetrics.grabberZoneHeight * grabber + RowMetrics.shelfTitleHeight * title
+    }
+
+    func moved(toward target: TopStripProgress, by fraction: CGFloat) -> TopStripProgress {
+        guard fraction < 1 else { return target }
+        let fraction = max(0, fraction)
+        return TopStripProgress(
+            grabber: grabber + (target.grabber - grabber) * fraction,
+            title: title + (target.title - title) * fraction
+        )
+    }
+}
+
 /// Delete-button layout constants shared between the SwiftUI rendering (`ItemRowView`)
 /// and the AppKit hit-testing (`ShelfHostView`) so the drawn button and its clickable
 /// rect line up. Row height/spacing/padding live on `ShelfTheme`.
@@ -261,33 +323,27 @@ enum RowMetrics {
     /// The shelf's name line, below the grab-handle strip. Part of the same row-geometry
     /// contract.
     static let shelfTitleHeight: CGFloat = 20
-    /// The clickable name: its text, then a small arrow.
-    static let shelfTitlePillHeight: CGFloat = 18
-    static let shelfTitlePadding: CGFloat = 7
-    static let shelfTitleMargin: CGFloat = 6
-    static let shelfTitleArrowSpacing: CGFloat = 3
-    static let shelfTitleArrowWidth: CGFloat = 9
+    static let shelfTitleMargin: CGFloat = 12
     static let shelfTitleFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
 
     static func shelfTitleWidth(_ name: String) -> CGFloat {
         ceil((name as NSString).size(withAttributes: [.font: shelfTitleFont]).width) + 1
-            + shelfTitleArrowSpacing + shelfTitleArrowWidth + shelfTitlePadding * 2
     }
 
     /// Where the name sits on a card, `top` being the bottom of the grab-handle strip.
-    static func shelfTitleRect(name: String, cardWidth: CGFloat, top: CGFloat) -> NSRect {
-        let width = max(0, min(shelfTitleWidth(name), cardWidth - shelfTitleMargin * 2))
-        return NSRect(
-            x: (cardWidth - width) / 2,
-            y: top + shelfTitleHeight - shelfTitlePillHeight,
-            width: width,
-            height: shelfTitlePillHeight
+    static func shelfTitleFrame(name: String, cardWidth: CGFloat, top: CGFloat) -> NSRect {
+        NSRect(
+            x: shelfTitleMargin,
+            y: top + 4,
+            width: max(0, min(shelfTitleWidth(name), cardWidth - shelfTitleMargin * 2)),
+            height: shelfTitleHeight - 4
         )
     }
 
     /// Room for the name on a card whose rows need less. Long names truncate instead.
-    static func minimumCardWidth(shelfTitle name: String?) -> CGFloat {
-        name.map { min(180, shelfTitleWidth($0) + shelfTitleMargin * 2) } ?? 0
+    static func minimumCardWidth(shelfTitle title: ShelfTitle?) -> CGFloat {
+        guard let title, !title.isMain else { return 0 }
+        return min(200, shelfTitleWidth(title.name) + shelfTitleMargin * 2)
     }
     /// Size of the grabber capsule itself, centered in the zone.
     static let grabberWidth: CGFloat = 36

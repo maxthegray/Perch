@@ -7,26 +7,39 @@ struct SavedShelf: Codable, Equatable, Identifiable {
     let createdAt: Date
 }
 
-/// The name line at the top of the card.
+/// The open shelf, as the card shows it.
 struct ShelfTitle: Equatable {
+    /// Main puts itself away and starts over, and every other shelf goes back to Main. With
+    /// nothing on Main to go back to, both come to the same: this shelf is put away.
+    enum Button {
+        case newShelf, main
+    }
+
+    /// Empty for the main shelf.
     var name: String
-    var canRename: Bool
+    var isMain: Bool
+    var offersNew: Bool
+    /// Whether Main is worth going back to.
+    var hasMain = true
+
+    var canRename: Bool { !isMain }
+
+    /// An empty main shelf already is a new one.
+    func button(isEmpty: Bool) -> Button? {
+        guard isMain else { return hasMain ? .main : .newShelf }
+        return offersNew && !isEmpty ? .newShelf : nil
+    }
 }
 
 /// The saved shelves on disk, under `shelves/<uuid>/`. Knows nothing about which shelf is
 /// open; see `SavedShelvesCoordinator`.
 @MainActor
 final class SavedShelfLibrary {
-    /// The normal shelf's folder, which holds the saved ones.
+    /// The main shelf's folder, which holds the saved ones.
     let root: HoldingDirectory
 
     init(root: HoldingDirectory) {
         self.root = root
-    }
-
-    static func defaultName(itemCount: Int, date: Date) -> String {
-        let day = date.formatted(.dateTime.month(.abbreviated).day())
-        return "\(itemCount) \(itemCount == 1 ? "item" : "items"), \(day)"
     }
 
     func holding(for id: UUID) -> HoldingDirectory {
@@ -39,6 +52,18 @@ final class SavedShelfLibrary {
             .filter { !FileManager.default.fileExists(atPath: holding(for: $0).removedMarker.path) }
             .map(shelf)
             .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// What a shelf is called until the user renames it: its first item's title, or that
+    /// and a number. `renaming` is the shelf being named, whose own name isn't taken.
+    func name(for title: String?, renaming id: UUID? = nil) -> String {
+        let line = title?.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines)[0]
+        let short = (line ?? "").prefix(40).trimmingCharacters(in: .whitespaces)
+        let name = short.isEmpty ? "Shelf" : short
+        let taken = Set(shelves().filter { $0.id != id }.map(\.name))
+        return (1...).lazy
+            .map { $0 == 1 ? name : "\(name) \($0)" }
+            .first { !taken.contains($0) }!
     }
 
     func create(name: String, createdAt: Date = Date()) throws -> SavedShelf {
@@ -74,26 +99,27 @@ final class SavedShelfLibrary {
         }
     }
 
-    /// Finish removals, drop shelves a save created but never moved anything into, and
-    /// sweep the folders of items dragged out before the last quit.
+    /// Finish removals, sweep the folders of items dragged out before the last quit, and drop
+    /// shelves with nothing on them: emptied just before the quit, or never filled by a save
+    /// that was cut short.
     func cleanUpAtLaunch() {
         for id in shelfFolderIDs() {
             let holding = holding(for: id)
-            if FileManager.default.fileExists(atPath: holding.removedMarker.path) || wasNeverFilled(holding) {
-                try? FileManager.default.removeItem(at: holding.root)
-            } else {
+            if !FileManager.default.fileExists(atPath: holding.removedMarker.path) {
                 ItemStore.sweepOrphans(in: holding)
+                guard hasNoItemFolders(holding) else { continue }
             }
+            try? FileManager.default.removeItem(at: holding.root)
         }
     }
 
-    /// An emptied shelf has an empty index. One with no index, or an index of items that
-    /// aren't there, comes from a save that stopped before its first move.
-    private func wasNeverFilled(_ holding: HoldingDirectory) -> Bool {
-        let folders = (try? FileManager.default.contentsOfDirectory(atPath: holding.itemsDir.path)) ?? []
-        guard folders.isEmpty else { return false }
-        guard let data = try? Data(contentsOf: holding.indexFile) else { return true }
-        return (try? JSONDecoder().decode([UUID].self, from: data))?.isEmpty == false
+    private func hasNoItemFolders(_ holding: HoldingDirectory) -> Bool {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: holding.itemsDir.path)
+                .allSatisfy { $0 == ".DS_Store" }
+        } catch {
+            return !FileManager.default.fileExists(atPath: holding.itemsDir.path)
+        }
     }
 
     private func shelfFolderIDs() -> [UUID] {

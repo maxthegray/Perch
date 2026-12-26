@@ -5,6 +5,7 @@ import SwiftUI
 struct ShelfSettingsPane: View {
     @ObservedObject var themeStore: ThemeStore
     @ObservedObject var edgeSettings: EdgeSettings
+    @AppStorage(PerchSettings.savedShelves) private var savedShelves = true
 
     var body: some View {
         Form {
@@ -31,6 +32,13 @@ struct ShelfSettingsPane: View {
 
                 Toggle("Show item names", isOn: showsLabelsBinding)
                 Toggle("Show shadow", isOn: $themeStore.showsShadow)
+            }
+
+            Section {
+                Toggle(isOn: $savedShelves) {
+                    Text("Multiple shelves")
+                    Text("Point at the shelf and click + to put everything on it away and start fresh. Swipe sideways to flip through your shelves.")
+                }
             }
 
             Section("Edges") {

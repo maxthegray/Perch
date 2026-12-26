@@ -14,7 +14,14 @@ final class GlobalHotKey {
 
     /// Fails when macOS refuses the shortcut. Carbon does not report a clash with another
     /// app's hotkey, so this rarely fails in practice.
-    init?(combo: KeyCombo, action: @escaping () -> Void) {
+    convenience init?(combo: KeyCombo, action: @escaping () -> Void) {
+        self.init(
+            keyCode: combo.keyCode, carbonModifiers: combo.carbonModifiers, name: combo.displayString,
+            action: action
+        )
+    }
+
+    init?(keyCode: UInt32, carbonModifiers: UInt32, name: String, action: @escaping () -> Void) {
         id = Self.nextID
         Self.nextID += 1
         self.action = action
@@ -43,11 +50,11 @@ final class GlobalHotKey {
         guard installed == noErr else { return nil }
 
         let registered = RegisterEventHotKey(
-            combo.keyCode, combo.carbonModifiers, EventHotKeyID(signature: Self.signature, id: id),
+            keyCode, carbonModifiers, EventHotKeyID(signature: Self.signature, id: id),
             GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &hotKey
         )
         guard registered == noErr else {
-            NSLog("Perch could not register \(combo.displayString) as a hotkey: \(registered)")
+            NSLog("Perch could not register \(name) as a hotkey: \(registered)")
             invalidate()
             return nil
         }

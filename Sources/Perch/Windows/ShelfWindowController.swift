@@ -65,6 +65,7 @@ final class ShelfWindowController {
             PerchLog.action("shelf turned solid")
         }
         applyMouseEventPolicy()
+        onPhaseChange?(phase, peeking)
         guard let content = panel.contentView else { return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = peeking ? 0.12 : 0.16
@@ -84,8 +85,16 @@ final class ShelfWindowController {
     /// that protect the animations protect this: a superseded fade's completion is
     /// dropped, so it can never leave the flag describing a state the panel has left.
     private var phase: ShelfMouseEventPolicy.PanelPhase = .hidden {
-        didSet { applyMouseEventPolicy() }
+        didSet {
+            applyMouseEventPolicy()
+            onPhaseChange?(phase, isPeeking)
+        }
     }
+    /// For what comes and goes with the card. The Bool says whether it is a hover peek.
+    var onPhaseChange: ((ShelfMouseEventPolicy.PanelPhase, Bool) -> Void)?
+    /// Before the card is shown, hidden, moved or resized.
+    var willPlaceCard: () -> Void = {}
+    var isResizing: Bool { animatingResizeGeneration != nil }
     var isFullyRevealed: Bool { phase == .revealed }
 
     /// Whether a system drag is in flight, set by the controller from its global drag
@@ -137,6 +146,7 @@ final class ShelfWindowController {
 
     /// Reveal at a specific frame, optionally sliding the content in from its edge.
     func reveal(animated: Bool, targetFrame: NSRect, edge: ShelfEdge, slidingFromEdge: Bool = false) {
+        willPlaceCard()
         visibilityGeneration &+= 1
         let generation = visibilityGeneration
         usesFreeAnimation = false
@@ -189,6 +199,7 @@ final class ShelfWindowController {
     /// the content layer scales up + fades in from the card's center (no edge to slide
     /// from).
     func revealFromCursor(animated: Bool, targetFrame: NSRect) {
+        willPlaceCard()
         visibilityGeneration &+= 1
         let generation = visibilityGeneration
         usesFreeAnimation = true
@@ -237,6 +248,7 @@ final class ShelfWindowController {
     /// Cross-fade an already-visible shelf from one enabled dock to another.
     /// Repeated midpoint crossings supersede older handoffs through `visibilityGeneration`.
     func retargetAcrossEdges(to targetFrame: NSRect, edge: ShelfEdge) {
+        willPlaceCard()
         visibilityGeneration &+= 1
         let generation = visibilityGeneration
         resizeGeneration &+= 1
@@ -341,6 +353,7 @@ final class ShelfWindowController {
         popping: Bool = false,
         reason: String? = nil
     ) {
+        willPlaceCard()
         if panel.isVisible, phase != .hiding {
             let why = reason ?? (slidingToEdge ? "tucked into edge" : nil)
             PerchLog.action("shelf hidden" + (why.map { " (\($0))" } ?? ""))
@@ -439,6 +452,7 @@ final class ShelfWindowController {
         duration: CFTimeInterval = 0.26,
         timing: CAMediaTimingFunction? = nil
     ) {
+        willPlaceCard()
         resizeGeneration &+= 1
         let generation = resizeGeneration
         revealedFrame = targetFrame
@@ -446,7 +460,8 @@ final class ShelfWindowController {
             panel.setFrame(targetFrame, display: false)
             return
         }
-        guard targetFrame != panel.frame else { return }
+        // Already there, unless an animation is about to carry it off again.
+        guard targetFrame != panel.frame || animatingResizeGeneration != nil else { return }
 
         guard animated else {
             panel.setFrame(targetFrame, display: true)
