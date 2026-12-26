@@ -14,6 +14,8 @@ protocol EdgeStripDelegate: AnyObject {
     /// The pointer entered the tab — `viaDrag` distinguishes a drag from a hover.
     func edgeStrip(_ strip: EdgeStripWindow, pointerDidEnterViaDrag viaDrag: Bool)
     func edgeStripPointerDidExit(_ strip: EdgeStripWindow, duringDrag: Bool)
+    /// The tab of the shelf tucked away at this strip was clicked.
+    func edgeStripTuckTabClicked(_ strip: EdgeStripWindow)
 }
 
 /// A small visible "drop here" tab pinned to the right screen edge, vertically
@@ -59,11 +61,27 @@ final class EdgeStripWindow: NSPanel {
         }
     }
 
-    var showsShelvedIndicator = false {
+    /// Whether a shelf is tucked away here, which leaves a tab to bring it back.
+    var showsTuckTab = false {
         didSet {
-            guard showsShelvedIndicator != oldValue else { return }
-            (contentView as? EdgeStripTriggerView)?.updateAppearance()
+            guard showsTuckTab != oldValue else { return }
+            if showsTuckTab { tuckTab.letsDragsThrough = !ignoresMouseEvents }
+            tuckTab.setShown(showsTuckTab)
         }
+    }
+
+    private(set) lazy var tuckTab: TuckTab = {
+        let tab = TuckTab(edge: edge, strip: frame, level: level, themeStore: themeStore)
+        tab.onClick = { [weak self] in
+            guard let self else { return }
+            self.stripDelegate?.edgeStripTuckTabClicked(self)
+        }
+        return tab
+    }()
+
+    override func orderOut(_ sender: Any?) {
+        if showsTuckTab { tuckTab.orderOut(sender) }
+        super.orderOut(sender)
     }
 
     init(screen: NSScreen, edge: ShelfEdge, themeStore: ThemeStore) {
@@ -127,6 +145,7 @@ final class EdgeStripWindow: NSPanel {
     /// `catchZoneContains`, which costs no window and eats no clicks.
     func setAcceptsMouseEvents(_ accepts: Bool) {
         ignoresMouseEvents = !accepts
+        if showsTuckTab { tuckTab.letsDragsThrough = accepts }
     }
 
     /// Whether the pointer is inside the catch zone, counting the screen boundary
@@ -202,7 +221,6 @@ private final class EdgeStripTriggerView: NSView {
         didSet { observeTheme() }
     }
     private var themeCancellable: AnyCancellable?
-    private var drawsShelvedIndicator = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -228,10 +246,7 @@ private final class EdgeStripTriggerView: NSView {
     /// Fade the drawn tab in/out (events keep flowing regardless of alpha).
     func updateAppearance() {
         guard let strip else { return }
-        let visible = strip.showsTab || strip.showsShelvedIndicator
-        if visible {
-            drawsShelvedIndicator = strip.showsShelvedIndicator
-        }
+        let visible = strip.showsTab
         needsDisplay = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.18
@@ -246,11 +261,6 @@ private final class EdgeStripTriggerView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-
-        if drawsShelvedIndicator {
-            drawShelvedMound()
-            return
-        }
 
         let theme = strip?.themeStore.theme ?? ShelfTheme.resolve(.glass)
         let accent = theme.tabAccent
@@ -301,33 +311,6 @@ private final class EdgeStripTriggerView: NSView {
             accent.withAlphaComponent(0.55).setFill()
             path.fill()
         }
-    }
-
-    private func drawShelvedMound() {
-        let edge = strip?.edge ?? .right
-        let halfLength: CGFloat = 22
-        let depth: CGFloat = 6
-        func point(_ inward: CGFloat, _ along: CGFloat) -> NSPoint {
-            switch edge {
-            case .left:
-                return NSPoint(x: bounds.minX + inward, y: bounds.midY + along)
-            case .right:
-                return NSPoint(x: bounds.maxX - inward, y: bounds.midY + along)
-            case .notch:
-                return NSPoint(x: bounds.midX + along, y: bounds.minY + EdgeStripWindow.notchCatchExtra - inward)
-            }
-        }
-
-        let mound = NSBezierPath()
-        mound.move(to: point(0, -halfLength))
-        mound.curve(to: point(depth, 0), controlPoint1: point(0, -10), controlPoint2: point(depth, -10))
-        mound.curve(to: point(0, halfLength), controlPoint1: point(depth, 10), controlPoint2: point(0, 10))
-        mound.close()
-        NSColor.windowBackgroundColor.withAlphaComponent(0.94).setFill()
-        mound.fill()
-        NSColor.labelColor.withAlphaComponent(0.18).setStroke()
-        mound.lineWidth = 0.5
-        mound.stroke()
     }
 
     /// Run `draw` with an optional soft glow shadow applied.
