@@ -125,7 +125,7 @@ struct ItemRowView: View {
                             .contentTransition(.opacity)
                     }
                 }
-                .padding(.trailing, actions.count > 1 ? RowMetrics.twoActionTitleInset : 0)
+                .padding(.trailing, showsActions && actions.count > 1 ? RowMetrics.twoActionTitleInset : 0)
             }
         }
         .padding(
@@ -165,6 +165,10 @@ struct ItemRowView: View {
         .animation(.easeOut(duration: 0.18), value: isNameAnalysisPending)
         .animation(.easeOut(duration: 0.16), value: isDragging)
         .animation(.spring(response: 0.16, dampingFraction: 0.5), value: isDeleting)
+    }
+
+    private var showsActions: Bool {
+        theme.showsDeleteButton && showsLabels && showsTrailingActions && !actions.isEmpty
     }
 
     private var rowWidth: CGFloat {
@@ -266,7 +270,7 @@ struct ItemRowView: View {
     /// keeps the corner position muscle memory already points at.
     @ViewBuilder
     private var trailingActions: some View {
-        if theme.showsDeleteButton && showsLabels && showsTrailingActions && !actions.isEmpty {
+        if showsActions {
             HStack(spacing: RowMetrics.trailingActionSpacing) {
                 if learnedDestinationName != nil, offersLearnedDestination {
                     circularAction(symbol: "folder", isProminent: true)
