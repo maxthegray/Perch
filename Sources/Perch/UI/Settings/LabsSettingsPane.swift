@@ -43,13 +43,15 @@ struct ReturnToRegularPerchSection: View {
 
     var body: some View {
         Section {
-            Button(role: .destructive) {
-                confirming = true
-            } label: {
-                Text("Return to Regular Perch")
+            VStack(alignment: .leading, spacing: 4) {
+                Button("Return to Regular Perch", role: .destructive) {
+                    confirming = true
+                }
+                .disabled(smartPerch.isRemoving || smartPerch.isTransitioning)
                 Text("Turns off beta updates and every Labs feature, deletes Smart Perch’s data, and hides Labs. Shelf items are not affected.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .disabled(smartPerch.isRemoving || smartPerch.isTransitioning)
         }
         .alert("Return to regular Perch?", isPresented: $confirming) {
             Button("Turn Off and Delete", role: .destructive) {
