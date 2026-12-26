@@ -342,8 +342,9 @@ final class ItemStore: ObservableObject {
     /// Put an item's backing files back where they were taken from, then remove the
     /// item from the shelf. Files with no recorded origin (clippings, promise-backed
     /// files, copy fallbacks) have nowhere to return to, so the item is just removed.
-    /// Never overwrites: a name clash at the destination is uniquified. Returns the
-    /// URLs successfully restored.
+    /// Never overwrites: a name clash at the destination is uniquified. A file that could
+    /// not be moved back (its drive is gone, say) keeps its item on the shelf: Perch holds
+    /// the only copy. Returns the URLs successfully restored.
     @discardableResult
     func returnToOrigin(_ item: StoredItem) -> [URL] {
         return returnToOrigin([item])
@@ -353,8 +354,20 @@ final class ItemStore: ObservableObject {
     /// removed batches and resize the shelf once per row.
     @discardableResult
     func returnToOrigin(_ items: [StoredItem]) -> [URL] {
-        let restored = items.flatMap(restoreBackingFiles)
-        remove(items)
+        var restored: [URL] = []
+        var finished: [StoredItem] = []
+        for item in items {
+            let outcome = restoreBackingFiles(of: item)
+            restored += outcome.restored
+            if outcome.failed {
+                dropReturnedFiles(outcome.returnedNames, from: item)
+            } else {
+                finished.append(item)
+            }
+        }
+        if !finished.isEmpty {
+            remove(finished)
+        }
         if !restored.isEmpty {
             onFilesRestored?(restored)
         }
@@ -431,11 +444,17 @@ final class ItemStore: ObservableObject {
         return filedURLs
     }
 
-    private func restoreBackingFiles(of item: StoredItem) -> [URL] {
-        guard let origins = item.metadata.originPaths, !origins.isEmpty else { return [] }
+    private struct ReturnOutcome {
+        var restored: [URL] = []
+        var returnedNames: Set<String> = []
+        var failed = false
+    }
+
+    private func restoreBackingFiles(of item: StoredItem) -> ReturnOutcome {
+        var outcome = ReturnOutcome()
+        guard let origins = item.metadata.originPaths, !origins.isEmpty else { return outcome }
         let fileManager = FileManager.default
         let filesDir = item.directoryURL.appendingPathComponent("files", isDirectory: true)
-        var restored: [URL] = []
 
         for (fileName, originPath) in origins {
             let source = filesDir.appendingPathComponent(fileName, isDirectory: false)
@@ -449,12 +468,34 @@ final class ItemStore: ObservableObject {
                 )
                 let destination = nonClobberingURL(for: originURL, fileManager: fileManager)
                 try fileManager.moveItem(at: source, to: destination)
-                restored.append(destination)
+                outcome.restored.append(destination)
+                outcome.returnedNames.insert(fileName)
             } catch {
                 NSLog("Perch could not return \(fileName) to \(originPath): \(error)")
+                outcome.failed = true
             }
         }
-        return restored
+        return outcome
+    }
+
+    /// Rewrite an item that stays on the shelf so it no longer lists files that went back.
+    private func dropReturnedFiles(_ names: Set<String>, from item: StoredItem) {
+        guard !names.isEmpty else { return }
+        var metadata = item.metadata
+        metadata.backingFileNames.removeAll { names.contains($0) }
+        metadata.originPaths = metadata.originPaths?.filter { !names.contains($0.key) }
+        if names.contains(metadata.title), let firstLeft = metadata.backingFileNames.first {
+            metadata.title = firstLeft
+        }
+        do {
+            try JSONEncoder().encode(metadata).write(
+                to: item.directoryURL.appendingPathComponent("meta.json", isDirectory: false),
+                options: .atomic
+            )
+        } catch {
+            NSLog("Perch could not update \(item.id.uuidString) after a partial return: \(error)")
+        }
+        replace(StoredItem(metadata: metadata, directoryURL: item.directoryURL))
     }
 
     /// Whether two URLs name the same file on disk — true for a case-only difference

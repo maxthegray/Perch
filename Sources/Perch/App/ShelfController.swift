@@ -399,6 +399,9 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         hostView.onVendPrehideNeedsRecovery = { [weak self] in
             self?.revealIfNeeded(reason: "recovered after drag")
         }
+        hostView.onReturnFailedAfterHide = { [weak self] in
+            self?.revealIfNeeded(reason: "return failed")
+        }
 
         // Dragging the card with the configured gesture (handle or Control-drag) moves
         // the whole card. From an edge it tears the docked shelf off: past a small

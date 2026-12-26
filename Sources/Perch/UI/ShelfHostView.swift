@@ -198,6 +198,9 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     /// Re-present any rows that consequently remain in the store.
     var onVendPrehideNeedsRecovery: (() -> Void)?
 
+    /// The shelf hid for its last items to go back, but a file could not be returned.
+    var onReturnFailedAfterHide: (() -> Void)?
+
     /// Gate + hooks for whole-card drags (the grab handle or Control-drag; from an
     /// edge they tear the docked card off). The controller answers whether a card drag
     /// may start, captures the docked frame when one begins, and decides pin vs.
@@ -1683,10 +1686,12 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
             guard let self else { return }
             let emptiesShelf = !self.store.items.isEmpty
                 && self.store.items.allSatisfy { itemIDs.contains($0.id) }
+            var hidShelf = false
             if emptiesShelf {
                 // Hide the card with the row still aboard, then swap to the empty state
                 // off-screen — no flash of the empty tray between bounce and dismissal.
-                if self.onWillRemoveLastItem?() == true {
+                hidShelf = self.onWillRemoveLastItem?() == true
+                if hidShelf {
                     try? await Task.sleep(for: .milliseconds(200))
                 }
             }
@@ -1697,6 +1702,10 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
             }
             self.interaction.removeFromSelection(itemIDs)
             self.interaction.deletingItemIDs.subtract(itemIDs)
+            if self.store.items.contains(where: { itemIDs.contains($0.id) }) {
+                NSSound.beep()
+                if hidShelf { self.onReturnFailedAfterHide?() }
+            }
             guard !emptiesShelf else { return }
             // The next row slides up under the stationary cursor; re-derive hover so it
             // doesn't keep pointing at the removed item until the mouse moves.

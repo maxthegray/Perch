@@ -90,6 +90,64 @@ final class ItemStoreFilingTests: XCTestCase {
 
         XCTAssertEqual(reported.map(\.lastPathComponent), ["invoice.pdf"])
     }
+
+    /// The drive a file came from may be gone. Return used to delete the only copy.
+    func testAFileThatCannotBeReturnedStaysOnTheShelf() throws {
+        let fixture = try ItemStoreFilingFixture()
+        defer { fixture.remove() }
+
+        let stuck = try fixture.makeItem(
+            filenames: ["stuck.pdf"],
+            origins: ["stuck.pdf": try fixture.unreachablePath("stuck.pdf")]
+        )
+        let returnable = try fixture.makeItem(
+            filenames: ["fine.pdf"],
+            origins: ["fine.pdf": fixture.destinationURL.appendingPathComponent("fine.pdf").path]
+        )
+
+        let returned = fixture.store.returnToOrigin([stuck, returnable])
+
+        XCTAssertEqual(returned.map(\.lastPathComponent), ["fine.pdf"])
+        XCTAssertEqual(fixture.store.items.map(\.id), [stuck.id])
+        XCTAssertEqual(try Data(contentsOf: stuck.backingFileURLs()[0]), Data("payload".utf8))
+    }
+
+    func testAPartlyReturnedItemKeepsOnlyTheFilesThatDidNotGoBack() throws {
+        let fixture = try ItemStoreFilingFixture()
+        defer { fixture.remove() }
+
+        let item = try fixture.makeItem(
+            filenames: ["fine.pdf", "stuck.pdf"],
+            origins: [
+                "fine.pdf": fixture.destinationURL.appendingPathComponent("fine.pdf").path,
+                "stuck.pdf": try fixture.unreachablePath("stuck.pdf")
+            ]
+        )
+
+        let returned = fixture.store.returnToOrigin(item)
+        XCTAssertEqual(returned.map(\.lastPathComponent), ["fine.pdf"])
+
+        let relaunched = ItemStore(holding: fixture.holding)
+        try relaunched.load()
+        for store in [fixture.store, relaunched] {
+            let kept = try XCTUnwrap(store.items.first)
+            XCTAssertEqual(kept.id, item.id)
+            XCTAssertEqual(kept.metadata.title, "stuck.pdf")
+            XCTAssertEqual(kept.metadata.backingFileNames, ["stuck.pdf"])
+            XCTAssertEqual(kept.metadata.originPaths.map { Array($0.keys) }, ["stuck.pdf"])
+            XCTAssertEqual(try Data(contentsOf: kept.backingFileURLs()[0]), Data("payload".utf8))
+        }
+    }
+
+    func testReturningAnItemWithNoOriginStillRemovesIt() throws {
+        let fixture = try ItemStoreFilingFixture()
+        defer { fixture.remove() }
+
+        let item = try fixture.makeItem(filenames: ["clip.txt"])
+
+        XCTAssertTrue(fixture.store.returnToOrigin(item).isEmpty)
+        XCTAssertTrue(fixture.store.items.isEmpty)
+    }
 }
 
 @MainActor
@@ -113,7 +171,14 @@ private final class ItemStoreFilingFixture {
         )
     }
 
-    func makeItem(filenames: [String]) throws -> StoredItem {
+    /// A path whose parent folder can never be created, like one on an unplugged drive.
+    func unreachablePath(_ filename: String) throws -> String {
+        let blocker = rootURL.appendingPathComponent("blocker", isDirectory: false)
+        try Data("not a directory".utf8).write(to: blocker)
+        return blocker.appendingPathComponent("Gone/\(filename)").path
+    }
+
+    func makeItem(filenames: [String], origins: [String: String]? = nil) throws -> StoredItem {
         let directory = store.newItemDirectory()
         let filesDirectory = directory.url
             .appendingPathComponent("files", isDirectory: true)
@@ -130,7 +195,7 @@ private final class ItemStoreFilingFixture {
             representations: [],
             backingFileNames: filenames,
             primaryFileType: "public.data",
-            originPaths: nil
+            originPaths: origins
         )
         try JSONEncoder().encode(metadata).write(
             to: directory.url.appendingPathComponent("meta.json"),
