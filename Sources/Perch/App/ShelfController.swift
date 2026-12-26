@@ -1485,7 +1485,14 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         if revealMode == .free {
             var target = freePanelFrame()
             target.origin.y = bottom
-            target = Self.clampedOnScreen(target, on: Self.screenForFrame(target))
+            if let screen = Self.screenForFrame(target) {
+                target.origin.y = Self.floatingCardBottom(
+                    keeping: bottom,
+                    height: target.height,
+                    floor: Self.freeBottomFloor(screen: screen, visible: screen.visibleFrame),
+                    ceiling: screen.visibleFrame.maxY - 8
+                )
+            }
             freeTopLeft = NSPoint(x: target.minX, y: target.maxY)
             return target
         }
@@ -1493,6 +1500,14 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         var target = panelFrame(for: screen, edge: shownEdge)
         target.origin.y = bottom
         return Self.clampedOnScreen(target, on: screen)
+    }
+
+    /// Where a floating card's bottom goes when its height changes: nowhere, unless its top
+    /// would leave the screen.
+    nonisolated static func floatingCardBottom(
+        keeping bottom: CGFloat, height: CGFloat, floor: CGFloat, ceiling: CGFloat
+    ) -> CGFloat {
+        min(bottom, max(floor, ceiling - height))
     }
 
     /// Keep a frame whose vertical position was pinned — to a held bottom edge, rather

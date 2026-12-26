@@ -69,6 +69,14 @@ final class RowInteractionState: ObservableObject {
     @Published private(set) var selectedItemIDs: Set<UUID> = []
     private var selectionPolicy = ShelfSelectionPolicy<UUID>()
 
+    /// An action on a selected row applies to the whole selection.
+    func itemIDs(actedOnFrom itemID: UUID) -> Set<UUID> {
+        selectedItemIDs.contains(itemID) ? selectedItemIDs : [itemID]
+    }
+
+    /// What the button on the row under the pointer would act on.
+    var actionItemIDs: Set<UUID> { hoveredItemID.map(itemIDs(actedOnFrom:)) ?? [] }
+
     /// Items currently being dragged to reorder (lifted styling).
     @Published var draggingItemIDs: Set<UUID> = []
 

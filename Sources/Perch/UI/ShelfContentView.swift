@@ -582,6 +582,7 @@ struct ShelfContentView: View {
             item: item,
             theme: theme,
             isHovered: interaction.hoveredItemID == item.id,
+            isActedOn: interaction.actionItemIDs.contains(item.id),
             isSelected: interaction.selectedItemIDs.contains(item.id),
             isDragging: interaction.draggingItemIDs.contains(item.id)
                 || interaction.vendingItemIDs.contains(item.id),

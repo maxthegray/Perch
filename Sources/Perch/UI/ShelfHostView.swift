@@ -1728,7 +1728,8 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     /// otherwise it remains a single-row action.
     private func actionItems(for target: StoredItem) -> [StoredItem] {
         guard interaction.selectedItemIDs.contains(target.id) else { return [target] }
-        return store.items.filter { interaction.selectedItemIDs.contains($0.id) }
+        let itemIDs = interaction.itemIDs(actedOnFrom: target.id)
+        return store.items.filter { itemIDs.contains($0.id) }
     }
 
     /// SwiftUI's `ScrollView` is backed by an `NSScrollView`; when the list overflows the
