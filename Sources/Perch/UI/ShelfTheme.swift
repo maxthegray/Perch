@@ -120,9 +120,10 @@ struct ShelfTheme {
 
     /// The shelves under the card. Solid, since a translucent card on top of a translucent
     /// pile would show everything through everything.
-    var pileFill: Color { Color(nsColor: pileColor) }
+    var pileFill: Color { Color(nsColor: solidColor) }
 
-    var pileColor: NSColor {
+    /// The card's color with nothing showing through, for what sits outside the card.
+    var solidColor: NSColor {
         let (dark, light): (CGFloat, CGFloat) = style == .glass ? (0.25, 0.90) : (0.24, 0.87)
         return NSColor(name: nil) { appearance in
             NSColor(

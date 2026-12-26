@@ -5,6 +5,21 @@
       "version": "1.12.7",
       "highlights": [
         {
+          "symbol": "bird",
+          "title": "Choose how much you see Perch",
+          "detail": "Pick A lot, A little or Only when I use it in Behavior settings. Dragging a file and new downloads still open the shelf."
+        },
+        {
+          "symbol": "keyboard",
+          "title": "Show or hide the shelf with ⌃⌥P",
+          "detail": "It works in every app. Change it or turn it off in Behavior settings."
+        },
+        {
+          "symbol": "sidebar.left",
+          "title": "A tab you can click",
+          "detail": "A tucked-away shelf now leaves a solid tab at the edge. Click it to bring the shelf back."
+        },
+        {
           "symbol": "pin",
           "title": "Move things between the clipboard and the shelf",
           "detail": "Pin a clip in Perch Clipboard to put it on the shelf. Right-click a shelf item to copy it, or drop it on the open clipboard to keep it in your history."

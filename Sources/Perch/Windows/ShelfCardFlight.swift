@@ -61,7 +61,7 @@ final class ShelfCardFlight {
         let layer = CALayer()
         // The card's own blur isn't in the picture.
         panel.effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer.backgroundColor = theme.pileColor.cgColor
+            layer.backgroundColor = theme.solidColor.cgColor
         }
         layer.cornerRadius = theme.cardCornerRadius
         layer.cornerCurve = .continuous

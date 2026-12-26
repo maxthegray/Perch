@@ -140,7 +140,7 @@ private final class TuckTabView: NSView {
         case .notch: shape.size.height += radius
         }
         let body = NSBezierPath(roundedRect: shape, xRadius: radius, yRadius: radius)
-        theme.pileColor.setFill()
+        theme.solidColor.setFill()
         body.fill()
 
         let thickness: CGFloat = 2.5, long: CGFloat = 26
