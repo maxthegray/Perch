@@ -14,6 +14,7 @@ final class SettingsWindowController {
     private let edgeSettings: EdgeSettings
     private let smartPerch: SmartPerchCoordinator
     private let clipboard: ClipboardCoordinator
+    private let shelfHotKey: ShelfHotKey
     private var window: NSWindow?
     private let troubleshooting = TroubleshootingPresentation()
     private let collectedData = CollectedDataWindowController()
@@ -41,12 +42,14 @@ final class SettingsWindowController {
         themeStore: ThemeStore,
         edgeSettings: EdgeSettings,
         smartPerch: SmartPerchCoordinator,
-        clipboard: ClipboardCoordinator
+        clipboard: ClipboardCoordinator,
+        shelfHotKey: ShelfHotKey
     ) {
         self.themeStore = themeStore
         self.edgeSettings = edgeSettings
         self.smartPerch = smartPerch
         self.clipboard = clipboard
+        self.shelfHotKey = shelfHotKey
     }
 
     func show() {
@@ -82,7 +85,7 @@ final class SettingsWindowController {
         )
         addPane(
             to: tabs, label: "Behavior", symbol: "cursorarrow.motionlines",
-            view: BehaviorSettingsPane(themeStore: themeStore)
+            view: BehaviorSettingsPane(themeStore: themeStore, shelfHotKey: shelfHotKey)
         )
         addPane(
             to: tabs, label: "Files", symbol: "arrow.right",

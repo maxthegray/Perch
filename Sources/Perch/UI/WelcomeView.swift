@@ -77,7 +77,7 @@ struct WelcomeView: View {
                 .padding(.top, 16)
             edgeChoice
                 .padding(.top, 14)
-            revealChoice
+            presenceChoice
                 .padding(.top, 14)
         }
         .padding(.horizontal, 34)
@@ -184,29 +184,17 @@ struct WelcomeView: View {
 
     /// Asked on day one because it is about how someone works, not taste: whether the
     /// shelf may appear unbidden at an edge, or only when reached for.
-    private var revealChoice: some View {
+    private var presenceChoice: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("When should it pop out?")
-                .font(.system(size: 13, weight: .semibold))
-            HStack(spacing: 10) {
-                RevealOption(
-                    symbol: "hand.draw",
-                    title: "When I need it",
-                    detail: "Touching the edge does nothing. Drag something, hold ⌃ Control, or rest there",
-                    isSelected: !choices.revealOnHover,
-                    select: { choices.revealOnHover = false }
-                )
-                RevealOption(
-                    symbol: "cursorarrow.rays",
-                    title: "When I touch the edge",
-                    detail: "Just put your mouse there",
-                    isSelected: choices.revealOnHover,
-                    select: { choices.revealOnHover = true }
-                )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ShelfPresencePicker.question)
+                    .font(.system(size: 13, weight: .semibold))
+                Text("Dragging a file opens it either way.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .fixedSize(horizontal: false, vertical: true)
+            ShelfPresencePicker(selection: $choices.presence, hotKey: ShelfHotKey.stored())
         }
-        .animation(.easeOut(duration: 0.15), value: choices.revealOnHover)
     }
 
     private func toggle(_ edge: ShelfEdge) {
@@ -337,51 +325,6 @@ private struct EdgeOption: View {
         case .right: return "Right"
         case .notch: return "Top"
         }
-    }
-}
-
-/// One answer to "when should it come out?", drawn like the edge options beside it.
-private struct RevealOption: View {
-    let symbol: String
-    let title: String
-    let detail: String
-    let isSelected: Bool
-    let select: () -> Void
-
-    var body: some View {
-        Button(action: select) {
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: symbol)
-                    .font(.system(size: 16))
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    .symbolEffect(.bounce, value: isSelected)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? .primary : .secondary)
-                    Text(detail)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(isSelected ? AnyShapeStyle(.tint.opacity(0.14)) : AnyShapeStyle(.quaternary.opacity(0.5)))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 1.5)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 

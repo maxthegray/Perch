@@ -18,6 +18,10 @@ enum HoverRevealPolicy {
     /// How long the pointer rests on a peeking shelf before it turns solid.
     static let peekCommitDelay: Duration = .milliseconds(250)
 
+    static func restReveals(after rest: Duration, isOn: Bool) -> Bool {
+        isOn && rest >= restRevealDelay
+    }
+
     /// Whether this hover reveal should peek. Control and a long rest are deliberate and
     /// reveal solid; a held mouse button means the pointer is busy (a scrollbar, a text
     /// selection), so it reveals nothing at all — see `blocksPeek`.

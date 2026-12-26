@@ -12,6 +12,10 @@ struct KeyCombo: Equatable, Codable {
         keyCode: UInt32(kVK_ANSI_C), modifiers: [.command, .option], key: "C"
     )!
 
+    static let shelfDefault = KeyCombo(
+        keyCode: UInt32(kVK_ANSI_P), modifiers: [.control, .option], key: "P"
+    )!
+
     static let allowedModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
 
     init?(keyCode: UInt32, modifiers: NSEvent.ModifierFlags, key: String) {
@@ -54,16 +58,20 @@ struct KeyCombo: Equatable, Codable {
     }
 
     static func load(from defaults: UserDefaults = .standard) -> KeyCombo {
-        guard let data = defaults.data(forKey: PerchSettings.clipboardHotKey),
-              let combo = try? JSONDecoder().decode(KeyCombo.self, from: data)
-        else { return .clipboardDefault }
-        return combo
+        defaults.data(forKey: PerchSettings.clipboardHotKey).flatMap(KeyCombo.init(data:)) ?? .clipboardDefault
     }
 
     func save(to defaults: UserDefaults = .standard) {
-        guard let data = try? JSONEncoder().encode(self) else { return }
+        guard let data else { return }
         defaults.set(data, forKey: PerchSettings.clipboardHotKey)
     }
+
+    init?(data: Data) {
+        guard let combo = try? JSONDecoder().decode(KeyCombo.self, from: data) else { return nil }
+        self = combo
+    }
+
+    var data: Data? { try? JSONEncoder().encode(self) }
 
     private static let modifierKeyCodes: Set<UInt32> = [
         UInt32(kVK_Command), UInt32(kVK_RightCommand), UInt32(kVK_Shift), UInt32(kVK_RightShift),

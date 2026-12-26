@@ -7,9 +7,8 @@ import SwiftUI
 final class WelcomeChoices: ObservableObject {
     @Published var launchAtLogin: Bool
     @Published var edges: Set<ShelfEdge>
-    /// Whether resting the pointer at an edge brings the shelf out, rather than only a
-    /// drag or ⌥.
-    @Published var revealOnHover: Bool
+    /// Nil when a returning user has a mix of their own, which stays unless they pick one.
+    @Published var presence: ShelfPresence?
     @Published var showsMenuBarIcon: Bool
     /// Item names on the shelf. New installs start with icons only.
     @Published var showsLabels: Bool
@@ -24,13 +23,13 @@ final class WelcomeChoices: ObservableObject {
     init(
         launchAtLogin: Bool = true,
         edges: Set<ShelfEdge> = [.left, .right],
-        revealOnHover: Bool = true,
+        presence: ShelfPresence? = .often,
         showsMenuBarIcon: Bool = true,
         showsLabels: Bool = false
     ) {
         self.launchAtLogin = launchAtLogin
         self.edges = edges
-        self.revealOnHover = revealOnHover
+        self.presence = presence
         self.showsMenuBarIcon = showsMenuBarIcon
         self.showsLabels = showsLabels
     }
@@ -44,7 +43,9 @@ final class WelcomeChoices: ObservableObject {
 final class WelcomeWindowController: NSObject, NSWindowDelegate {
     /// Fires once with the collected answers, whether the user pressed the button or
     /// closed the window. Never fires twice.
-    var onFinish: ((_ launchAtLogin: Bool, _ edges: Set<ShelfEdge>, _ showsLabels: Bool) -> Void)?
+    var onFinish: ((
+        _ launchAtLogin: Bool, _ edges: Set<ShelfEdge>, _ showsLabels: Bool, _ presence: ShelfPresence?
+    ) -> Void)?
 
     var onShowShortcuts: (() -> Void)?
     private let choices: WelcomeChoices
@@ -122,9 +123,8 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
     private func finish() {
         guard !hasFinished else { return }
         hasFinished = true
-        UserDefaults.standard.set(choices.revealOnHover, forKey: PerchSettings.revealOnHover)
         UserDefaults.standard.set(choices.showsMenuBarIcon, forKey: PerchSettings.showsMenuBarIcon)
-        onFinish?(loginItemAvailable && choices.launchAtLogin, choices.edges, choices.showsLabels)
+        onFinish?(loginItemAvailable && choices.launchAtLogin, choices.edges, choices.showsLabels, choices.presence)
         window?.close()
     }
 

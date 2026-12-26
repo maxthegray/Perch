@@ -105,6 +105,10 @@ final class ShelfPileTests: XCTestCase {
         pile.card.setFrameOrigin(NSPoint(x: resting.minX - 40, y: resting.minY))
         XCTAssertEqual(pile.pilePanel.frame.minY, resting.minY - 15)
         XCTAssertEqual(pile.layout.tucked[0].midX, resting.midX)
+        // A slow machine draws it a moment later.
+        for _ in 0..<40 where try pile.opacity(at: uncovered) <= 0.5 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         XCTAssertGreaterThan(try pile.opacity(at: uncovered), 0.5)
 
         pile.card.setFrameOrigin(resting.origin)
