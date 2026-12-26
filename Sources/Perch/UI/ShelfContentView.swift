@@ -584,6 +584,12 @@ struct ShelfContentView: View {
             .animation(.easeOut(duration: 0.14), value: interaction.hoveredArrivalID == ghost.id)
     }
 
+    private func rowActions(for item: StoredItem) -> [RowAction] {
+        guard interaction.hoveredItemID == item.id else { return [] }
+        let itemIDs = interaction.itemIDs(actedOnFrom: item.id)
+        return RowAction.actions(for: store.items.filter { itemIDs.contains($0.id) })
+    }
+
     private func itemRow(
         _ item: StoredItem,
         showsSeparator: Bool,
@@ -598,7 +604,7 @@ struct ShelfContentView: View {
             item: item,
             theme: theme,
             isHovered: interaction.hoveredItemID == item.id,
-            isActedOn: interaction.actionItemIDs.contains(item.id),
+            actions: rowActions(for: item),
             isSelected: interaction.selectedItemIDs.contains(item.id),
             isDragging: interaction.draggingItemIDs.contains(item.id)
                 || interaction.vendingItemIDs.contains(item.id),
@@ -614,6 +620,7 @@ struct ShelfContentView: View {
             learnedDestinationName: routeSuggestions.suggestion(for: item.id).map {
                 RouteDestinationPresentation.shortName(for: $0.destination)
             },
+            offersLearnedDestination: interaction.itemIDs(actedOnFrom: item.id).count == 1,
             showsCopyHint: hintedCopyIDs.contains(item.id),
             selectionRing: selectionRing(for: item.id),
             isRangePreviewed: hintedRangeIDs.contains(item.id),

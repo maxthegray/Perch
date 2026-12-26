@@ -65,7 +65,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     var holdsShelfOpen: Bool { isContextMenuOpen || rename.field != nil }
     /// Set on mouse-down over a row's delete button; suppresses drag and, if the mouse
     /// is released still over the button, deletes the item.
-    private var pendingDeleteItem: StoredItem?
+    private var pendingRowAction: (item: StoredItem, action: RowAction)?
     /// A click changed the shelf under the pointer. The rest of a double-click must not land
     /// on the new one, except to rename the shelf it just opened.
     private var ignoresRepeatedClicks = false
@@ -394,7 +394,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         else { return false }
         return visibleRows.indices.contains {
             item(atRow: $0) != nil
-                && (deleteHitRect(forRow: $0).contains(point)
+                && (rowAction(at: point, row: $0) != nil
                     || routeActionHitRect(forRow: $0).contains(point))
         }
     }
@@ -798,8 +798,8 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         if !usesStackedRows, themeStore.theme.showsDeleteButton, themeStore.showsLabels,
            let index = rowIndex(at: point),
            let rowItem = item(atRow: index) {
-            if deleteHitRect(forRow: index).contains(point) {
-                pendingDeleteItem = rowItem
+            if let action = rowAction(at: point, row: index) {
+                pendingRowAction = (rowItem, action)
                 return
             }
             if routeActionHitRect(forRow: index).contains(point) {
@@ -884,7 +884,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         }
 
         // A press that started on a trailing button must not turn into a drag.
-        guard pendingDeleteItem == nil, pendingRouteActionItem == nil, !vendStarted else {
+        guard pendingRowAction == nil, pendingRouteActionItem == nil, !vendStarted else {
             return
         }
         if shelfDragArmed {
@@ -951,15 +951,13 @@ final class ShelfHostView: NSView, NSMenuDelegate {
             resetDragState()
             return
         }
-        if let item = pendingDeleteItem {
-            pendingDeleteItem = nil
+        if let (item, action) = pendingRowAction {
+            pendingRowAction = nil
             let point = convert(event.locationInWindow, from: nil)
             if let index = rowIndex(at: point),
                self.item(atRow: index)?.id == item.id,
-               deleteHitRect(forRow: index).contains(point) {
-                // The ✕ puts the file back where it came from (right-click ▸ Delete
-                // removes it for good).
-                removeWithBounce(actionItems(for: item), returnToOrigin: true)
+               rowAction(at: point, row: index) == action {
+                removeWithBounce(action.items(in: actionItems(for: item)), returnToOrigin: action == .putBack)
             }
         } else if let item = pendingRouteActionItem {
             pendingRouteActionItem = nil
@@ -1386,7 +1384,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
               let item = item(at: point)
         else { return false }
         if !usesStackedRows, let index = rowIndex(at: point),
-           deleteHitRect(forRow: index).contains(point)
+           rowAction(at: point, row: index) != nil
             || routeActionHitRect(forRow: index).contains(point) {
             return false
         }
@@ -1643,23 +1641,30 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         return index
     }
 
-    /// The clickable rect of a row's delete button, matching where ItemRowView draws it
+    /// The ✕ or return button under `point`, matching where ItemRowView draws them
     /// (trailing-aligned, vertically centered in the row), enlarged slightly for an
     /// easier target. Shifted by the scroll offset so it tracks the visible row.
-    private func deleteHitRect(forRow index: Int) -> NSRect {
-        trailingButtonHitRect(forRow: index, actionIndex: 0)
+    private func rowAction(at point: NSPoint, row index: Int) -> RowAction? {
+        guard let item = item(atRow: index) else { return nil }
+        let actions = RowAction.actions(for: actionItems(for: item))
+        return actions.indices
+            .first { trailingButtonHitRect(forRow: index, actionIndex: $0).contains(point) }
+            .map { actions[$0] }
     }
 
     /// The clickable rect of a row's "file it at the learned route" button, drawn just
     /// inboard of the delete button. Empty for rows with no learned route, so a click
     /// there falls through to the ordinary row gesture.
     private func routeActionHitRect(forRow index: Int) -> NSRect {
-        guard let item = item(atRow: index),
-              routeSuggestions.suggestion(for: item.id) != nil
-        else {
+        guard let item = item(atRow: index), offersRoute(item) else {
             return .zero
         }
         return trailingButtonHitRect(forRow: index, actionIndex: 1)
+    }
+
+    private func offersRoute(_ item: StoredItem) -> Bool {
+        routeSuggestions.suggestion(for: item.id) != nil
+            && interaction.itemIDs(actedOnFrom: item.id).count == 1
     }
 
     private func trailingButtonHitRect(forRow index: Int, actionIndex: Int) -> NSRect {
@@ -1669,9 +1674,9 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         let rowMaxX = usesStackedRows
             ? bounds.midX + stackedPreviewSide / 2
             : itemRowRect(forRow: index).maxX
-        let hasNeighbor = item(atRow: index).flatMap {
-            routeSuggestions.suggestion(for: $0.id)
-        } != nil
+        let hasNeighbor = item(atRow: index).map {
+            offersRoute($0) || RowAction.actions(for: actionItems(for: $0)).count > 1
+        } ?? false
         return trailingButtonHitRect(
             rowTop: rowTop,
             rowMaxX: rowMaxX,
@@ -1852,7 +1857,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         interaction.clearSelection()
         interaction.dismissTransformFailures()
         interaction.deletingItemIDs.removeAll()
-        pendingDeleteItem = nil
+        pendingRowAction = nil
         resetDragState()
     }
 
@@ -1865,7 +1870,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
         interaction.clearSelection()
         interaction.dismissTransformFailures()
         interaction.clearTransformResultDetails()
-        pendingDeleteItem = nil
+        pendingRowAction = nil
         menuTargetItem = nil
         menuTransformItems = []
         resetDragState()
@@ -2336,7 +2341,7 @@ final class ShelfHostView: NSView, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         // Menu tracking owns the current pointer sequence. Cancel any stale local
         // gesture so the click that dismisses the menu cannot continue it as a drag.
-        pendingDeleteItem = nil
+        pendingRowAction = nil
         resetDragState()
         isContextMenuOpen = true
     }
