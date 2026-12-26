@@ -1,6 +1,6 @@
 # Perch
 
-A drag-and-drop shelf for macOS.
+A drag and drop shelf for macs.
 
 ## Install
 
