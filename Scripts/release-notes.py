@@ -3,7 +3,7 @@
 
 The same entry the app shows in its What's New window becomes the appcast description
 Sparkle displays before installing, and the body of the GitHub release. Written once,
-published three ways. A beta like 1.13.0-beta.2 uses the entry for 1.13.0.
+published three ways. A beta like 1.13.0-beta.2 without an entry uses the one for 1.13.0.
 
     release-notes.py <version> --format html      # appcast <description>
     release-notes.py <version> --format markdown  # GitHub release body
@@ -27,10 +27,10 @@ def entry_for(version):
     except (OSError, ValueError) as error:
         sys.exit(f"error: could not read {NOTES}: {error}")
 
-    version = version.split("-beta.")[0]
-    for candidate in document.get("versions", []):
-        if candidate.get("version") == version:
-            return candidate
+    entries = {entry.get("version"): entry for entry in document.get("versions", [])}
+    for name in [version, version.split("-beta.")[0]]:
+        if name in entries:
+            return entries[name]
     sys.exit(
         f"error: {NOTES.name} has no entry for {version}.\n"
         f"       Add one before releasing — it is what the What's New window, the\n"

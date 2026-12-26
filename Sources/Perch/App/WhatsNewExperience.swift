@@ -32,6 +32,8 @@ enum WhatsNewExperience {
         // updates once a month should still learn what arrived in between.
         let unseen = notes
             .filter { $0.version > lastSeenVersion && $0.version <= currentVersion }
+            // The finished version has its own notes for what its betas were trying.
+            .filter { $0.version.beta == nil || currentVersion.beta != nil }
             .sorted { $0.version > $1.version }
         return announce(unseen)
     }

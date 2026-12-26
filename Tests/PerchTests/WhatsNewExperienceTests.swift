@@ -49,6 +49,19 @@ final class WhatsNewExperienceTests: XCTestCase {
         )
     }
 
+    func testABetaNoteIsOnlyForPeopleOnABeta() {
+        let beta = note("1.13.0-beta.1", announces: true)
+        func shown(on version: String) -> WhatsNewExperience.Decision {
+            WhatsNewExperience.decide(
+                currentVersion: SemanticVersion(version)!,
+                lastSeenVersion: SemanticVersion("1.12.7")!, notes: [beta]
+            )
+        }
+        XCTAssertEqual(shown(on: "1.13.0-beta.1"), .show([beta]))
+        XCTAssertEqual(shown(on: "1.13.0-beta.2"), .show([beta]), "someone who joined late")
+        XCTAssertEqual(shown(on: "1.13.0"), .none)
+    }
+
     // MARK: - Deciding what to show
 
     func testAnUpdateShowsTheNotesForTheVersionItLandedOn() {
