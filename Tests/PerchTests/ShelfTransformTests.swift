@@ -756,7 +756,7 @@ final class ShelfTransformCoordinatorTests: XCTestCase {
         _ = ShelfTransformCoordinator(
             holding: holding,
             store: store,
-            snapshotter: PasteboardSnapshotter(holding: holding),
+            snapshotter: PasteboardSnapshotter(),
             interaction: interaction
         )
 
@@ -969,7 +969,7 @@ private final class CoordinatorFixture {
         holding = HoldingDirectory(root: root.appendingPathComponent("Perch", isDirectory: true))
         try FileManager.default.createDirectory(at: holding.itemsDir, withIntermediateDirectories: true)
         store = ItemStore(holding: holding)
-        snapshotter = PasteboardSnapshotter(holding: holding)
+        snapshotter = PasteboardSnapshotter()
         coordinator = ShelfTransformCoordinator(
             holding: holding,
             store: store,

@@ -15,8 +15,6 @@ struct PasteboardSnapshotResult {
 /// opt-in reference mode is enabled), and surface promises that still need materializing.
 @MainActor
 struct PasteboardSnapshotter {
-    let holding: HoldingDirectory
-
     func snapshot(
         _ pasteboard: NSPasteboard,
         into store: ItemStore,
@@ -57,13 +55,6 @@ struct PasteboardSnapshotter {
             for group in groups {
                 let directory = store.newItemDirectory()
                 createdDirectories.append(directory.url)
-                let expectedDirectoryURL = holding.itemDir(directory.id)
-                guard directory.url == expectedDirectoryURL else {
-                    throw PasteboardSnapshotError.holdingMismatch(
-                        snapshotterURL: expectedDirectoryURL,
-                        storeURL: directory.url
-                    )
-                }
                 let (item, pendingCopies) = try writeSnapshot(
                     group,
                     id: directory.id,
@@ -355,7 +346,6 @@ struct PasteboardSnapshotter {
 private enum PasteboardSnapshotError: Error {
     case noItems
     case noReadableRepresentations
-    case holdingMismatch(snapshotterURL: URL, storeURL: URL)
     case invalidFileURL
     case missingData(String)
 }

@@ -49,3 +49,34 @@ struct HoldingDirectory {
         itemsDir.appendingPathComponent(id.uuidString, isDirectory: true)
     }
 }
+
+/// Saved shelves. Each is a folder laid out like the root, so an `ItemStore` can open it
+/// directly, and older Perch versions never look inside `shelves/`.
+extension HoldingDirectory {
+    /// The shelf folder an `items/<uuid>/` directory sits in.
+    init(owningItemAt itemDirectory: URL) {
+        self.init(root: itemDirectory.deletingLastPathComponent().deletingLastPathComponent())
+    }
+
+    var shelvesDir: URL {
+        root.appendingPathComponent("shelves", isDirectory: true)
+    }
+
+    /// A saved shelf's name and creation date. Absent from the normal shelf.
+    var shelfFile: URL {
+        root.appendingPathComponent("shelf.json", isDirectory: false)
+    }
+
+    /// Marks a removed shelf whose dragged-out files may still be being read.
+    var removedMarker: URL {
+        root.appendingPathComponent("removed", isDirectory: false)
+    }
+
+    func shelf(_ id: UUID) -> HoldingDirectory {
+        HoldingDirectory(root: shelvesDir.appendingPathComponent(id.uuidString, isDirectory: true))
+    }
+
+    func isSameShelf(as other: HoldingDirectory) -> Bool {
+        root.standardizedFileURL.path == other.root.standardizedFileURL.path
+    }
+}

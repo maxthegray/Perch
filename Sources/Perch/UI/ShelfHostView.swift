@@ -166,6 +166,9 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     /// to take real events so the item can be carried back to one.
     var onVendSessionChange: ((Bool) -> Void)?
 
+    /// Builds the Shelves submenu, or nil when saved shelves are off.
+    var makeShelvesMenuItem: (() -> NSMenuItem?)?
+
     /// Called when the user picks "Settings"; the controller opens the window.
     var onShowSettings: (() -> Void)?
     var onShowShortcuts: (() -> Void)?
@@ -1468,11 +1471,10 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
 
     private var stackedPreviewSide: CGFloat {
         let theme = themeStore.theme
-        let grabber = RowMetrics.grabberZoneHeight * interaction.grabberRevealProgress
         return RowMetrics.stackedPreviewSide(
             availableWidth: bounds.width,
             widthScale: themeStore.widthScale,
-            availableHeight: max(0, bounds.height - grabber),
+            availableHeight: max(0, bounds.height - topStripHeight),
             contentPadding: theme.contentPadding
         )
     }
@@ -1486,9 +1488,8 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
     /// strip above the body; the deck distributes itself through the remaining height.
     private var stackedRowPitch: CGFloat {
         let theme = themeStore.theme
-        let grabber = RowMetrics.grabberZoneHeight * interaction.grabberRevealProgress
         return RowMetrics.stackedRowPitch(
-            availableHeight: max(0, bounds.height - grabber),
+            availableHeight: max(0, bounds.height - topStripHeight),
             rowCount: visibleRows.count + ghostRows.count,
             rowHeight: stackedPreviewSide,
             rowSpacing: theme.rowSpacing,
@@ -1519,18 +1520,23 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         return index
     }
 
-    /// Distance from the view's top to the row stack's top. The grab-handle strip pins
+    /// The grab handle's strip plus a saved shelf's name line, pinned to the window's top.
+    private var topStripHeight: CGFloat {
+        RowMetrics.grabberZoneHeight * interaction.grabberRevealProgress
+            + interaction.shelfNameHeight
+    }
+
+    /// Distance from the view's top to the row stack's top. The top strip pins
     /// to the window's top; below it the (padding + rows) stack is vertically centered
     /// in the remaining space, so on a card floored taller than its content (the
     /// Height slider) the rows start this far down. On a content-hugging card this
-    /// collapses to just the grabber strip. `measuredContentHeight` mirrors the
-    /// reported height, which includes the grabber strip — subtract it to get the
+    /// collapses to just the top strip. `measuredContentHeight` mirrors the
+    /// reported height, which includes the top strip — subtract it to get the
     /// centered stack's true height. Every piece of row hit-test math must add this.
     private var contentTopOffset: CGFloat {
         guard measuredContentHeight > 0 else { return 0 }
-        let grabber = RowMetrics.grabberZoneHeight * interaction.grabberRevealProgress
-        let stackHeight = measuredContentHeight - grabber
-        return grabber + max(0, (bounds.height - grabber - stackHeight) / 2)
+        let stackHeight = measuredContentHeight - topStripHeight
+        return topStripHeight + max(0, (bounds.height - topStripHeight - stackHeight) / 2)
     }
 
     /// Whether `point` (view coords) falls in the grab-handle strip pinned to the very
@@ -1782,6 +1788,23 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
         resetDragState()
     }
 
+    /// Let go of everything that refers to the rows on screen, which are about to be
+    /// replaced by another shelf's. `name` is nil for the normal shelf.
+    func prepareForShelfSwitch(to name: String?) {
+        finishRename(commit: true)
+        quickLook.close()
+        interaction.hoveredItemID = nil
+        interaction.clearSelection()
+        interaction.dismissTransformFailures()
+        interaction.clearTransformResultDetails()
+        pendingDeleteItem = nil
+        menuTargetItem = nil
+        menuTransformItems = []
+        resetDragState()
+        thumbnails.forgetFailures()
+        interaction.shelfName = name
+    }
+
     // MARK: - Context menu (AppKit; reliable while the panel is non-key)
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -1932,6 +1955,11 @@ final class ShelfHostView: NSView, NSMenuDelegate, NSTextFieldDelegate {
             menuTargetArrival = nil
             menuTransformItems = []
             interaction.clearSelection()
+        }
+
+        if let shelves = makeShelvesMenuItem?() {
+            menu.addItem(shelves)
+            menu.addItem(.separator())
         }
 
         // A free-floating shelf has no ✕ — this is how it's dismissed (items stay stored).

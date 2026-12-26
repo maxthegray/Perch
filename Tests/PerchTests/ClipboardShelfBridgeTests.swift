@@ -25,7 +25,7 @@ final class ClipboardShelfBridgeTests: XCTestCase {
             pasteboard: pasteboard
         ))
         feature.onPin = { [unowned self] clip, movesFiles in
-            guard let results = try? PasteboardSnapshotter(holding: holding)
+            guard let results = try? PasteboardSnapshotter()
                 .snapshotClip(clip, into: store, movesFiles: movesFiles) else { return false }
             for copy in results.flatMap(\.pendingCopies) {
                 try? FileManager.default.copyItem(at: copy.source, to: copy.destination)
@@ -224,14 +224,14 @@ final class ClipboardShelfBridgeTests: XCTestCase {
     private func shelfFile(named name: String) throws -> StoredItem {
         let source = root.appendingPathComponent(name)
         try Data("payload".utf8).write(to: source)
-        return try PasteboardSnapshotter(holding: holding).snapshotOwnedFile(source, into: store, at: 0)
+        return try PasteboardSnapshotter().snapshotOwnedFile(source, into: store, at: 0)
     }
 
     private func shelfText(_ text: String) throws -> StoredItem {
         let drag = NSPasteboard(name: .init("PerchTests-\(UUID().uuidString)"))
         defer { drag.releaseGlobally() }
         drag.setString(text, forType: .string)
-        let results = try PasteboardSnapshotter(holding: holding).snapshot(drag, into: store)
+        let results = try PasteboardSnapshotter().snapshot(drag, into: store)
         return try XCTUnwrap(results.first?.item)
     }
 

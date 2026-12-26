@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 final class SplitPDFWindowController: NSObject, NSWindowDelegate {
     private let viewController = SplitPDFViewController()
     private var window: NSWindow?
+    var isOpen: Bool { window?.isVisible == true }
     private var item: StoredItem?
     private var onConfirm: ((StoredItem, PDFSplitPlan) -> Void)?
 

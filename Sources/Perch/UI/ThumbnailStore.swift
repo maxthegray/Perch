@@ -33,6 +33,11 @@ final class ThumbnailStore: ObservableObject {
         return cached?.image
     }
 
+    /// Try declined items again: saving a shelf can move a file while its preview is made.
+    func forgetFailures() {
+        unpreviewableItemIDs.removeAll()
+    }
+
     private func requestIfNeeded(for item: StoredItem, pointSize: CGFloat) {
         guard !unpreviewableItemIDs.contains(item.id),
               (cache[item.id]?.pointSize ?? 0) < pointSize,

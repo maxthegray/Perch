@@ -17,7 +17,8 @@ enum LabsAccess {
         PerchSettings.shakeToSummon,
         PerchSettings.moveOpenShelfBetweenEdges,
         PerchSettings.snapBesideDock,
-        PerchSettings.referenceDroppedFiles
+        PerchSettings.referenceDroppedFiles,
+        PerchSettings.savedShelves
     ]
 
     /// Back to regular Perch: every Labs switch off and the tab hidden again.

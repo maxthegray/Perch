@@ -133,6 +133,8 @@ final class ShelfTransformCoordinator {
         }
     }
 
+    var isRunning: Bool { !operations.isEmpty }
+
     func shutDown() {
         isShuttingDown = true
         for task in tasks.values { task.cancel() }

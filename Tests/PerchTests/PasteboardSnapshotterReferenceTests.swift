@@ -56,7 +56,7 @@ final class PasteboardSnapshotterReferenceTests: XCTestCase {
             defer { fixture.remove() }
             let output = try fixture.makeSourceFile(named: "converted.jpg")
 
-            let item = try PasteboardSnapshotter(holding: fixture.holding).snapshotOwnedFile(
+            let item = try PasteboardSnapshotter().snapshotOwnedFile(
                 output,
                 into: fixture.store,
                 at: 0
@@ -169,7 +169,7 @@ private final class SnapshotterReferenceFixture {
             return []
         }
         defer { pasteboard.clearContents() }
-        return try PasteboardSnapshotter(holding: holding).snapshot(
+        return try PasteboardSnapshotter().snapshot(
             pasteboard,
             into: store
         )

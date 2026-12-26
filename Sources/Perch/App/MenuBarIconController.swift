@@ -9,6 +9,8 @@ final class MenuBarIconController: NSObject, NSWindowDelegate, NSDraggingDestina
     /// Toggle the shelf. The point is the icon's bottom center, in screen coordinates.
     var onToggleShelf: ((NSPoint) -> Void)?
     var isShelfVisible: (() -> Bool)?
+    /// Builds the Shelves submenu, or nil when saved shelves are off.
+    var makeShelvesMenuItem: (() -> NSMenuItem?)?
     var onDrop: ((NSPasteboard) -> Bool)?
     var onShowSettings: (() -> Void)?
     var onShowShortcuts: (() -> Void)?
@@ -113,7 +115,12 @@ final class MenuBarIconController: NSObject, NSWindowDelegate, NSDraggingDestina
         return menu
     }
 
+    private var shelvesItem: NSMenuItem?
+
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if let shelvesItem { menu.removeItem(shelvesItem) }
+        shelvesItem = makeShelvesMenuItem?()
+        if let shelvesItem { menu.insertItem(shelvesItem, at: menu.index(of: toggleShelfItem) + 1) }
         toggleShelfItem.title = isShelfVisible?() == true ? "Hide Shelf" : "Show Shelf"
     }
 

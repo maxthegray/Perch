@@ -107,6 +107,16 @@ final class StoredItem: Identifiable {
         return origin?.deletingLastPathComponent()
     }
 
+    /// Every place outside Perch this item's files came from or still live.
+    var sourcePaths: Set<String> {
+        var paths = Set((metadata.originPaths ?? [:]).values)
+        if let references = metadata.referencedFiles, !references.isEmpty {
+            paths.formUnion(references.values.map(\.originalPath))
+            paths.formUnion(backingFileURLs().map(\.path))
+        }
+        return paths
+    }
+
     func isReferencedFile(named fileName: String) -> Bool {
         metadata.referencedFiles?[fileName] != nil
     }

@@ -13,6 +13,11 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private let windowController: ShelfWindowController
     private let holding: HoldingDirectory
     private let store: ItemStore
+    private let savedShelves: SavedShelvesCoordinator
+    /// Dropped files still being copied or handed over by their app.
+    private var pendingDeliveries = 0
+    /// The user just picked another shelf from the menu, so it stays up even if empty.
+    private var openingAnotherShelf = false
     private let ledger: ProvenanceLedger
     private let settingsWindow: SettingsWindowController
     private let mergePDFWindow: MergePDFWindowController
@@ -286,6 +291,10 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         holding = try HoldingDirectory.standard()
         store = ItemStore(holding: holding)
         ledger = ProvenanceLedger(holding: holding)
+        savedShelves = SavedShelvesCoordinator(
+            store: store,
+            library: SavedShelfLibrary(root: holding)
+        )
         smartPerch = SmartPerchCoordinator(
             databaseURL: holding.smartEventLogFile,
             arrivals: arrivals,
@@ -293,7 +302,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             themeStore: themeStore
         )
         clipboard = ClipboardCoordinator(
-            databaseURL: holding.clipboardHistoryFile, shelfFilesDirectory: holding.itemsDir
+            databaseURL: holding.clipboardHistoryFile, shelfFilesDirectory: holding.root
         )
         reportProblemWindow = ReportProblemWindowController(clipboard: clipboard)
         settingsWindow = SettingsWindowController(
@@ -304,7 +313,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         )
         mergePDFWindow = MergePDFWindowController()
         splitPDFWindow = SplitPDFWindowController()
-        snapshotter = PasteboardSnapshotter(holding: holding)
+        snapshotter = PasteboardSnapshotter()
         promiseMaterializer = FilePromiseMaterializer()
         panel = ShelfPanel(contentRect: Self.initialPanelFrame())
         windowController = ShelfWindowController(panel: panel)
@@ -339,6 +348,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             hostView.bottomAnchor.constraint(equalTo: dropView.bottomAnchor)
         ])
         panel.contentView = dropView
+
+        connectSavedShelves()
 
         transformCoordinator.onProduceOutput = { [weak self] action, sources, output in
             self?.smartPerch.handleDerivedOutput(
@@ -610,6 +621,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         } catch {
             NSLog("Perch failed to load stored items: \(error)")
         }
+        savedShelves.restoreAtLaunch()
         smartPerch.loadExistingState()
         clipboard.bootstrap()
 
@@ -978,15 +990,9 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             excluded.insert(entry.destination)
         }
         for item in store.items {
-            if let origins = item.metadata.originPaths {
-                excluded.formUnion(origins.values)
-            }
-            if let references = item.metadata.referencedFiles, !references.isEmpty {
-                excluded.formUnion(references.values.map(\.originalPath))
-                excluded.formUnion(item.backingFileURLs().map(\.path))
-            }
+            excluded.formUnion(item.sourcePaths)
         }
-        return excluded
+        return excluded.union(savedShelves.pathsHeldByClosedShelves())
     }
 
     /// Bring an offered file aboard: move it into a fresh item directory (Finder-drop
@@ -2824,20 +2830,20 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         let showsGrabber = hostView.isCardHovered
             && themeStore.showsGrabHandle
             && (revealMode != .free || !freeShelfLocked)
+        let topStrip = (showsGrabber ? RowMetrics.grabberZoneHeight : 0)
+            + hostView.interaction.shelfNameHeight
         let ghostCount = arrivals.suppressed ? 0 : arrivals.visibleGhosts.count
         let rowCount = itemCount + ghostCount + hostView.transformPlaceholderCount
         guard rowCount > 0 else {
-            return (dragActive ? Self.dropTargetHeight : Self.emptyStateHeight)
-                + (showsGrabber ? RowMetrics.grabberZoneHeight : 0)
+            return (dragActive ? Self.dropTargetHeight : Self.emptyStateHeight) + topStrip
         }
         let theme = themeStore.theme
-        let grabber = showsGrabber ? RowMetrics.grabberZoneHeight : 0
         if themeStore.stacksItems {
-            return theme.contentPadding * 2 + grabber + theme.rowHeight
+            return theme.contentPadding * 2 + topStrip + theme.rowHeight
         }
         let rows = CGFloat(rowCount) * theme.rowHeight
             + CGFloat(rowCount - 1) * theme.rowSpacing
-        return theme.contentPadding * 2 + grabber + rows
+        return theme.contentPadding * 2 + topStrip + rows
     }
 
     /// The content-hugging card frame on a screen + edge. Prefers the actual measured
@@ -3462,6 +3468,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// pointer is hovering it).
     private func shelfContentDidChange(isEmpty: Bool) {
         if isEmpty {
+            guard !openingAnotherShelf else { return }
             // A free shelf lives until it empties (the last item left) — then it's done,
             // unless "Keep Open When Empty" pins it in place as the empty drop tile.
             if revealMode == .free {
@@ -3695,6 +3702,51 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
 
     // MARK: Menu bar icon
 
+    // MARK: Saved shelves
+
+    private func connectSavedShelves() {
+        savedShelves.prompts = .alerts
+        savedShelves.isBusy = { [weak self] in
+            guard let self else { return true }
+            return self.pendingDeliveries > 0
+                || self.transformCoordinator.isRunning
+                || self.mergePDFWindow.isOpen
+                || self.splitPDFWindow.isOpen
+                || self.dragActive
+                || self.vendSessionActive
+                || !self.hostView.interaction.deletingItemIDs.isEmpty
+                || !self.hostView.interaction.vendingItemIDs.isEmpty
+        }
+        savedShelves.willSwitch = { [weak self] name, keepsShelfUp in
+            guard let self else { return }
+            self.openingAnotherShelf = keepsShelfUp
+            self.hostView.prepareForShelfSwitch(to: name)
+        }
+        savedShelves.didSwitch = { [weak self] keepsShelfUp in
+            self?.shelfDidSwitch(keepsShelfUp: keepsShelfUp)
+        }
+        let makeItem = { [weak self] () -> NSMenuItem? in
+            self.flatMap { SavedShelvesMenu.makeItem(for: $0.savedShelves) }
+        }
+        hostView.makeShelvesMenuItem = makeItem
+        menuBarIcon.makeShelvesMenuItem = makeItem
+    }
+
+    private func shelfDidSwitch(keepsShelfUp: Bool) {
+        openingAnotherShelf = false
+        smartPerch.loadExistingState()
+        refreshArrivals()
+        if keepsShelfUp, !panel.isVisible {
+            toggleFromMenuBar(iconPoint: NSEvent.mouseLocation)
+        }
+        if store.items.isEmpty, !panel.isVisible {
+            shelvedStrip = nil
+        }
+        // The last measurement belongs to the other shelf's rows.
+        measuredContentHeight = nil
+        resizeToFitVisible()
+    }
+
     /// Show the shelf and keep it out (see `menuBarPinned`). Choosing it again hides the
     /// shelf.
     private func toggleFromMenuBar(iconPoint: NSPoint) {
@@ -3846,6 +3898,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         for item: StoredItem,
         completion: @escaping @MainActor (Bool) -> Void
     ) {
+        pendingDeliveries += 1
         Task.detached(priority: .userInitiated) { [weak self] in
             var failed = false
             for copy in copies {
@@ -3863,6 +3916,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                     self.store.remove(item)
                 }
                 completion(copiesSucceeded)
+                self.pendingDeliveries -= 1
             }
         }
     }
@@ -3876,6 +3930,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     ) {
         let filesDir = item.directoryURL.appendingPathComponent("files", isDirectory: true)
         let reconciliation = PromiseMaterializationReconciler()
+        pendingDeliveries += 1
 
         promiseMaterializer.materialize(
             receivers,
@@ -3887,7 +3942,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                     else { return }
                     self.appendLateMaterializedFile(
                         reconciledURL,
-                        toItemID: item.id,
+                        to: item,
                         droppedAt: recordingContext.occurredAt
                     )
                 }
@@ -3896,6 +3951,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             Task { @MainActor [weak self] in
                 let reconciledURLs = reconciliation.reconcileInitial(materializedURLs)
                 guard let self else { return }
+                defer { self.pendingDeliveries -= 1 }
 
                 let beforeInsertMainThread = pthread_main_np() == 1
                 do {
@@ -3935,10 +3991,12 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// file so it cannot become an orphan in the retained item directory.
     private func appendLateMaterializedFile(
         _ fileURL: URL,
-        toItemID itemID: UUID,
+        to item: StoredItem,
         droppedAt: Date
     ) {
-        guard let currentItem = store.items.first(where: { $0.id == itemID }) else {
+        let itemID = item.id
+        guard let currentItem = store.items.first(where: { $0.id == itemID })
+            ?? store.itemOnClosedShelf(item) else {
             try? FileManager.default.removeItem(at: fileURL)
             return
         }
@@ -3950,10 +4008,8 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                 [fileURL],
                 to: currentItem
             )
-            guard store.replace(updatedItem) else {
-                try? FileManager.default.removeItem(at: fileURL)
-                return
-            }
+            // Not on the open shelf: its metadata on the other one is already updated.
+            store.replace(updatedItem)
             arrivals.excludeRecentlyMatchingCopies(
                 of: [fileURL],
                 droppedAt: droppedAt

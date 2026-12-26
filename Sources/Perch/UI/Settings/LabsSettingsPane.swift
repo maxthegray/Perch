@@ -58,6 +58,7 @@ struct ShelfExperimentsSection: View {
     private var moveOpenShelfBetweenEdges = false
     @AppStorage(PerchSettings.snapBesideDock) private var snapBesideDock = false
     @AppStorage(PerchSettings.referenceDroppedFiles) private var referenceDroppedFiles = false
+    @AppStorage(PerchSettings.savedShelves) private var savedShelves = false
 
     var body: some View {
         Section("Shelf") {
@@ -79,6 +80,10 @@ struct ShelfExperimentsSection: View {
             Toggle(isOn: $referenceDroppedFiles) {
                 Text("Leave dropped files where they are")
                 Text("Perch links to them instead of moving them into its storage.")
+            }
+            Toggle(isOn: $savedShelves) {
+                Text("Saved shelves")
+                Text("Set a full shelf aside and come back to it later, from Shelves in the shelf’s right-click menu.")
             }
         }
     }

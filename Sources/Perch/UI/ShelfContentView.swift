@@ -246,17 +246,21 @@ struct ShelfContentView: View {
         // The content below therefore retains a constant height and screen position.
         let grabberProgress = min(max(interaction.grabberRevealProgress, 0), 1)
         let grabberHeight = RowMetrics.grabberZoneHeight * grabberProgress
+        let topStripHeight = grabberHeight + interaction.shelfNameHeight
         VStack(spacing: 0) {
             grabber
                 .opacity(grabberProgress)
                 .offset(y: (1 - grabberProgress) * 7)
                 .frame(height: grabberHeight, alignment: .bottom)
                 .clipped()
+            if let name = interaction.shelfName {
+                shelfNameLine(name)
+            }
             if store.items.isEmpty && interaction.transformPlaceholders.isEmpty {
                 Group {
                     if ghostRows.isEmpty {
                         emptyState
-                            .background(heightReader(addingGrabberStrip: grabberHeight))
+                            .background(heightReader(addingTopStrip: topStripHeight))
                     } else if themeStore.stacksItems {
                         GeometryReader { proxy in
                             centeredRowLane {
@@ -265,7 +269,7 @@ struct ShelfContentView: View {
                                     availableHeight: proxy.size.height
                                 )
                             }
-                            .background(heightReader(addingGrabberStrip: grabberHeight))
+                            .background(heightReader(addingTopStrip: topStripHeight))
                             .frame(maxHeight: .infinity)
                         }
                     } else {
@@ -276,7 +280,7 @@ struct ShelfContentView: View {
                             ghostStack
                                 .padding(theme.contentPadding)
                         }
-                        .background(heightReader(addingGrabberStrip: grabberHeight))
+                        .background(heightReader(addingTopStrip: topStripHeight))
                     }
                 }
                 .animation(.easeOut(duration: 0.18), value: ghostAnimationValue)
@@ -295,7 +299,7 @@ struct ShelfContentView: View {
                                 rowStack(availableWidth: proxy.size.width)
                             }
                         }
-                            .background(heightReader(addingGrabberStrip: grabberHeight))
+                            .background(heightReader(addingTopStrip: topStripHeight))
                             .frame(minHeight: proxy.size.height)
                             .animation(.easeOut(duration: 0.18), value: displayedEntries.map(\.id))
                     }
@@ -738,15 +742,26 @@ struct ShelfContentView: View {
             .animation(.easeOut(duration: 0.14), value: interaction.isGrabberHovered)
     }
 
+    private func shelfNameLine(_ name: String) -> some View {
+        Text(name)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: RowMetrics.shelfNameHeight, alignment: .bottom)
+    }
+
     /// Reports the content's natural height up to the controller via a preference. The
-    /// grab handle lives outside the measured row stack (pinned to the window top), so
-    /// its strip is added back here — the reported total (grabber + padding + rows)
-    /// must keep matching the controller's per-item estimate.
-    private func heightReader(addingGrabberStrip grabberHeight: CGFloat = 0) -> some View {
+    /// grab handle and the shelf name live outside the measured row stack (pinned to the
+    /// window top), so their strips are added back here — the reported total must keep
+    /// matching the controller's per-item estimate.
+    private func heightReader(addingTopStrip topStripHeight: CGFloat) -> some View {
         GeometryReader { proxy in
             Color.clear.preference(
                 key: ContentHeightKey.self,
-                value: proxy.size.height + grabberHeight
+                value: proxy.size.height + topStripHeight
             )
         }
     }

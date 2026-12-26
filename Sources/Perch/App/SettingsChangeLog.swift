@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 final class SettingsChangeLog {
     private static let bookkeeping: Set<String> = [
-        "ShelfMoveCount", "AvailableUpdateVersion", "LastSeenVersion"
+        "ShelfMoveCount", "AvailableUpdateVersion", "LastSeenVersion", "OpenSavedShelf"
     ]
 
     private var last: [String: String]

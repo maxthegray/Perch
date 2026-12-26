@@ -19,9 +19,11 @@ final class ItemStore: ObservableObject {
     /// ring to confirm the drop landed. Cleared automatically after a short delay.
     @Published private(set) var justAddedItemID: UUID?
 
-    private let holding: HoldingDirectory
+    /// The open shelf's folder.
+    private(set) var holding: HoldingDirectory
     private var justAddedClearTask: Task<Void, Never>?
     private var retireDeletionTasks: [UUID: Task<Void, Never>] = [:]
+    private var retiredItemDirectories: [UUID: URL] = [:]
 
     /// Item directories that exist on disk but could not be turned into rows this
     /// launch — an unreadable `meta.json`, or an `index.json` we could not parse at
@@ -43,23 +45,49 @@ final class ItemStore: ObservableObject {
         self.holding = holding
     }
 
-    /// Load items from `index.json` + each `meta.json`.
+    /// Load items from `index.json` + each `meta.json`, then sweep leftover folders.
     ///
     /// Failures are contained rather than fatal: one damaged item must never cost the
     /// user the rest of the shelf. Anything that cannot be read becomes a *protected*
     /// ID (kept in the index, never swept) and puts the store into degraded mode.
     func load() throws {
         try ensureBaseDirectories()
-        items = []
-        protectedItemIDs = []
-        isDegraded = false
+        let contents = Self.read(holding)
+        adopt(contents)
+        if let error = contents.error { throw error }
+        Self.sweepOrphans(in: holding, contents)
+    }
 
+    /// Show another shelf. Publishes `items` once, since an empty list in between would
+    /// hide the card, and never sweeps: dragged-out items keep their folder for a while.
+    func open(_ holding: HoldingDirectory) {
+        self.holding = holding
+        adopt(Self.read(holding))
+    }
+
+    private func adopt(_ contents: Contents) {
+        protectedItemIDs = contents.protectedIDs
+        isDegraded = contents.isDegraded
+        items = contents.items
+    }
+
+    private struct Contents {
+        var items: [StoredItem] = []
+        /// Nil when there was no usable index.
+        var indexedIDs: [UUID]?
+        var protectedIDs: Set<UUID> = []
+        var isDegraded = false
+        var error: Error?
+    }
+
+    private static func read(_ holding: HoldingDirectory) -> Contents {
+        var contents = Contents()
         guard FileManager.default.fileExists(atPath: holding.indexFile.path) else {
             // A missing index is not evidence that the item directories are garbage —
             // it is much more likely that the index write was lost. Protect whatever
             // is on disk so a later launch can still recover it.
-            protectItemDirectoriesOnDisk(reason: "index.json is missing")
-            return
+            protectItemDirectories(in: holding, &contents, reason: "index.json is missing")
+            return contents
         }
 
         let orderedIDs: [UUID]
@@ -69,12 +97,12 @@ final class ItemStore: ObservableObject {
                 from: Data(contentsOf: holding.indexFile)
             )
         } catch {
-            protectItemDirectoriesOnDisk(reason: "index.json is unreadable (\(error))")
-            throw error
+            protectItemDirectories(in: holding, &contents, reason: "index.json is unreadable (\(error))")
+            contents.error = error
+            return contents
         }
 
-        var loadedItems: [StoredItem] = []
-        var unresolvedIDs: Set<UUID> = []
+        contents.indexedIDs = orderedIDs
         for id in orderedIDs {
             let itemDir = holding.itemDir(id)
             let metaURL = itemDir.appendingPathComponent("meta.json", isDirectory: false)
@@ -83,49 +111,128 @@ final class ItemStore: ObservableObject {
                     ItemMetadata.self,
                     from: Data(contentsOf: metaURL)
                 )
-                loadedItems.append(StoredItem(metadata: metadata, directoryURL: itemDir))
+                contents.items.append(StoredItem(metadata: metadata, directoryURL: itemDir))
             } catch {
                 // Only treat this as recoverable damage while the directory is still
                 // there. An index entry whose directory is simply gone is stale
                 // bookkeeping, not a file we could lose.
                 if FileManager.default.fileExists(atPath: itemDir.path) {
-                    unresolvedIDs.insert(id)
+                    contents.protectedIDs.insert(id)
                     NSLog("Perch could not read \(metaURL.path): \(error); preserving its files")
                 }
             }
         }
-
-        items = loadedItems
-        protectedItemIDs = unresolvedIDs
-        guard unresolvedIDs.isEmpty else {
-            isDegraded = true
+        if !contents.protectedIDs.isEmpty {
+            contents.isDegraded = true
             NSLog(
-                "Perch loaded in degraded mode: \(unresolvedIDs.count) unreadable item(s) preserved, orphan sweep skipped"
+                "Perch loaded in degraded mode: \(contents.protectedIDs.count) unreadable item(s) preserved, orphan sweep skipped"
             )
-            return
         }
-        sweepOrphanedItemDirs(keeping: Set(orderedIDs))
+        return contents
     }
 
     /// Enter degraded mode and adopt every `items/<uuid>/` directory as protected. Used
     /// when the index itself is unusable, so the directories survive to be recovered.
-    private func protectItemDirectoriesOnDisk(reason: String) {
-        let onDiskIDs = itemDirectoryIDsOnDisk()
+    private static func protectItemDirectories(
+        in holding: HoldingDirectory,
+        _ contents: inout Contents,
+        reason: String
+    ) {
+        let onDiskIDs = itemDirectoryIDs(in: holding)
         guard !onDiskIDs.isEmpty else { return }
-        isDegraded = true
-        protectedItemIDs = onDiskIDs
+        contents.isDegraded = true
+        contents.protectedIDs = onDiskIDs
         NSLog(
             "Perch loaded in degraded mode: \(reason); preserving \(onDiskIDs.count) item director(ies)"
         )
     }
 
-    private func itemDirectoryIDsOnDisk() -> Set<UUID> {
+    private static func itemDirectoryIDs(in holding: HoldingDirectory) -> Set<UUID> {
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at: holding.itemsDir,
             includingPropertiesForKeys: nil,
             options: .skipsHiddenFiles
         ) else { return [] }
         return Set(entries.compactMap { UUID(uuidString: $0.lastPathComponent) })
+    }
+
+    // MARK: Shelves that are not open
+
+    /// How many items the open shelf holds but could not read.
+    var unreadableItemCount: Int { protectedItemIDs.count }
+
+    static func items(in holding: HoldingDirectory) -> [StoredItem] {
+        read(holding).items
+    }
+
+    /// The items a shelf holds, in order: every indexed folder still on disk, or every
+    /// folder on disk when the index is unusable.
+    static func itemIDs(in holding: HoldingDirectory) -> [UUID] {
+        let onDisk = itemDirectoryIDs(in: holding)
+        guard let data = try? Data(contentsOf: holding.indexFile),
+              let indexed = try? JSONDecoder().decode([UUID].self, from: data)
+        else { return onDisk.sorted { $0.uuidString < $1.uuidString } }
+        return indexed.filter(onDisk.contains)
+    }
+
+    /// Delete a shelf's leftover folders. Launch only; see `open(_:)`.
+    static func sweepOrphans(in holding: HoldingDirectory) {
+        sweepOrphans(in: holding, read(holding))
+    }
+
+    /// The current copy of an item that is listed on a shelf other than the open one.
+    func itemOnClosedShelf(_ item: StoredItem) -> StoredItem? {
+        let owner = HoldingDirectory(owningItemAt: item.directoryURL)
+        guard !owner.isSameShelf(as: holding), Self.itemIDs(in: owner).contains(item.id) else {
+            return nil
+        }
+        return Self.items(in: owner).first { $0.id == item.id }
+    }
+
+    /// Whether a shelf still has folders of items dragged out moments ago.
+    func hasRetiredItems(in holding: HoldingDirectory) -> Bool {
+        retiredItemDirectories.values.contains {
+            HoldingDirectory(owningItemAt: $0).isSameShelf(as: holding)
+        }
+    }
+
+    /// Move every item to another shelf's folder, in front of what it already holds.
+    ///
+    /// The destination's index is written first, so an interruption leaves each folder in
+    /// one place and listed by the index beside it. A move that fails is undone and thrown.
+    func moveItems(
+        to destination: HoldingDirectory,
+        using move: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
+    ) throws {
+        let moving = items
+        let existing = Self.itemIDs(in: destination)
+        try FileManager.default.createDirectory(at: destination.itemsDir, withIntermediateDirectories: true)
+        try Self.writeIndex(moving.map(\.id) + existing, to: destination)
+
+        var moved: [StoredItem] = []
+        do {
+            for item in moving {
+                try move(item.directoryURL, destination.itemDir(item.id))
+                moved.append(item)
+            }
+        } catch {
+            for item in moved.reversed() {
+                do {
+                    try move(destination.itemDir(item.id), item.directoryURL)
+                } catch {
+                    NSLog("Perch could not move \(item.id.uuidString) back: \(error)")
+                }
+            }
+            try? Self.writeIndex(Self.itemIDs(in: destination), to: destination)
+            let remaining = moving.filter {
+                FileManager.default.fileExists(atPath: $0.directoryURL.path)
+            }
+            if remaining.count != moving.count { items = remaining }
+            persistIndexOrLogFailure()
+            throw error
+        }
+        items = []
+        persistIndexOrLogFailure()
     }
 
     /// Insert an item at `index` (nil = front) and update `index.json`.
@@ -352,14 +459,18 @@ final class ItemStore: ObservableObject {
 
     /// Return a selection as one store mutation so observers never see partially
     /// removed batches and resize the shelf once per row.
+    ///
+    /// `keepingUnreturnable` also keeps items with nowhere to go back to, which are
+    /// otherwise removed.
     @discardableResult
-    func returnToOrigin(_ items: [StoredItem]) -> [URL] {
+    func returnToOrigin(_ items: [StoredItem], keepingUnreturnable: Bool = false) -> [URL] {
         var restored: [URL] = []
         var finished: [StoredItem] = []
         for item in items {
             let outcome = restoreBackingFiles(of: item)
             restored += outcome.restored
-            if outcome.failed {
+            if outcome.failed
+                || (keepingUnreturnable && hasUnreturnableContent(item, returned: outcome.returnedNames)) {
                 dropReturnedFiles(outcome.returnedNames, from: item)
             } else {
                 finished.append(item)
@@ -442,6 +553,15 @@ final class ItemStore: ObservableObject {
             onFilesRestored?(filedURLs)
         }
         return filedURLs
+    }
+
+    /// A clipping, or a file Perch holds with no recorded origin.
+    private func hasUnreturnableContent(_ item: StoredItem, returned: Set<String>) -> Bool {
+        guard !item.metadata.backingFileNames.isEmpty else { return true }
+        return zip(item.metadata.backingFileNames, item.backingFileURLs()).contains { name, url in
+            !returned.contains(name) && !item.isReferencedFile(named: name)
+                && FileManager.default.fileExists(atPath: url.path)
+        }
     }
 
     private struct ReturnOutcome {
@@ -566,6 +686,7 @@ final class ItemStore: ObservableObject {
 
         let directoryURL = item.directoryURL
         let id = item.id
+        retiredItemDirectories[id] = directoryURL
         retireDeletionTasks[id]?.cancel()
         retireDeletionTasks[id] = Task.detached(priority: .background) { [weak self] in
             try? await Task.sleep(for: .seconds(15 * 60))
@@ -585,6 +706,7 @@ final class ItemStore: ObservableObject {
     private func completeRetireDeletion(of id: UUID, at directoryURL: URL) {
         guard !Task.isCancelled, !items.contains(where: { $0.id == id }) else { return }
         retireDeletionTasks[id] = nil
+        retiredItemDirectories[id] = nil
         try? FileManager.default.removeItem(at: directoryURL)
     }
 
@@ -594,26 +716,30 @@ final class ItemStore: ObservableObject {
     func unretire(_ item: StoredItem) {
         retireDeletionTasks[item.id]?.cancel()
         retireDeletionTasks[item.id] = nil
+        retiredItemDirectories[item.id] = nil
         guard !items.contains(where: { $0.id == item.id }),
               FileManager.default.fileExists(atPath: item.directoryURL.path) else { return }
+        let owner = HoldingDirectory(owningItemAt: item.directoryURL)
+        guard owner.isSameShelf(as: holding) else {
+            // Another shelf was opened since; the item goes back to the one it left.
+            let others = Self.itemIDs(in: owner).filter { $0 != item.id }
+            do {
+                try Self.writeIndex([item.id] + others, to: owner)
+            } catch {
+                NSLog("Perch could not put \(item.id.uuidString) back on its shelf: \(error)")
+            }
+            return
+        }
         insert(item, at: nil)
     }
 
     /// Delete `items/<uuid>/` directories that are not in the index — left behind by
     /// `retire(_:)` when the app quit before the grace period elapsed.
-    private func sweepOrphanedItemDirs(keeping ids: Set<UUID>) {
+    private static func sweepOrphans(in holding: HoldingDirectory, _ contents: Contents) {
         // Never reconcile destructively against an index we could not fully resolve.
-        guard !isDegraded else { return }
-        let fileManager = FileManager.default
-        guard let entries = try? fileManager.contentsOfDirectory(
-            at: holding.itemsDir,
-            includingPropertiesForKeys: nil,
-            options: .skipsHiddenFiles
-        ) else { return }
-
-        for entry in entries {
-            guard let id = UUID(uuidString: entry.lastPathComponent), !ids.contains(id) else { continue }
-            try? fileManager.removeItem(at: entry)
+        guard !contents.isDegraded, let indexedIDs = contents.indexedIDs else { return }
+        for id in itemDirectoryIDs(in: holding).subtracting(indexedIDs) {
+            try? FileManager.default.removeItem(at: holding.itemDir(id))
         }
     }
 
@@ -667,8 +793,11 @@ final class ItemStore: ObservableObject {
 
     private func persistIndex() throws {
         try ensureBaseDirectories()
-        let data = try JSONEncoder().encode(persistableOrderedIDs())
-        try data.write(to: holding.indexFile, options: .atomic)
+        try Self.writeIndex(persistableOrderedIDs(), to: holding)
+    }
+
+    private static func writeIndex(_ ids: [UUID], to holding: HoldingDirectory) throws {
+        try JSONEncoder().encode(ids).write(to: holding.indexFile, options: .atomic)
     }
 
     /// The rows in display order, followed by any protected IDs whose directory is

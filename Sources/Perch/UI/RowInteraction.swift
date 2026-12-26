@@ -126,6 +126,10 @@ final class RowInteractionState: ObservableObject {
     /// whole-card drags are refused until it's unlocked or closed.
     @Published var isLockedInPlace = false
 
+    /// The open saved shelf's name, drawn above the rows. Nil on the normal shelf.
+    @Published var shelfName: String?
+    var shelfNameHeight: CGFloat { shelfName == nil ? 0 : RowMetrics.shelfNameHeight }
+
     /// What the modifier currently held over the card would do, shown as motion.
     @Published var modifierHint: ModifierHint = .none
 
@@ -252,6 +256,9 @@ enum RowMetrics {
     /// items. Part of the row-geometry contract: the SwiftUI layout, the AppKit hit
     /// math, and the controller's height estimate all include it.
     static let grabberZoneHeight: CGFloat = 16
+    /// The saved shelf's name line, below the grab-handle strip. Part of the same
+    /// row-geometry contract.
+    static let shelfNameHeight: CGFloat = 20
     /// Size of the grabber capsule itself, centered in the zone.
     static let grabberWidth: CGFloat = 36
     static let grabberHeight: CGFloat = 5

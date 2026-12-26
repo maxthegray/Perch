@@ -35,6 +35,7 @@ enum MergePDFPreviewPageCounter {
 final class MergePDFWindowController: NSObject, NSWindowDelegate {
     private let viewController = MergePDFViewController()
     private var window: NSWindow?
+    var isOpen: Bool { window?.isVisible == true }
     private var onConfirm: (([StoredItem]) -> Void)?
 
     override init() {

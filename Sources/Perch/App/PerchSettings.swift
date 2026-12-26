@@ -89,6 +89,10 @@ enum PerchSettings {
 
     /// Whether the Labs pane is visible. Off until the user asks for it.
     static let labsUnlocked = "Perch.LabsUnlocked"
+    /// Setting a whole shelf aside and coming back to it. Defaults off.
+    static let savedShelves = "Perch.SavedShelves"
+    /// The saved shelf left open, by id; absent for the normal shelf.
+    static let openSavedShelf = "Perch.OpenSavedShelf"
 
     // MARK: - Clipboard
 
