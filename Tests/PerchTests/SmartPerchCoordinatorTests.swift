@@ -12,6 +12,7 @@ final class SmartPerchCoordinatorTests: XCTestCase {
             XCTAssertFalse(context.coordinator.isEnabled)
             XCTAssertFalse(FileManager.default.fileExists(atPath: context.databaseURL.path))
             XCTAssertFalse(LabsAccess.isUnlocked)
+            XCTAssertFalse(UserDefaults.standard.bool(forKey: PerchSettings.showsSmartPerch))
         }
     }
 
@@ -25,6 +26,19 @@ final class SmartPerchCoordinatorTests: XCTestCase {
             XCTAssertTrue(context.coordinator.isEnabled)
             XCTAssertTrue(FileManager.default.fileExists(atPath: context.databaseURL.path))
             XCTAssertTrue(LabsAccess.isUnlocked)
+            XCTAssertTrue(UserDefaults.standard.bool(forKey: PerchSettings.showsSmartPerch))
+        }
+    }
+
+    func testDataLeftFromBeforeKeepsSmartPerchVisibleSoItCanBeDeleted() throws {
+        try withCleanPreferences {
+            let context = try makeContext()
+            FileManager.default.createFile(atPath: context.databaseURL.path, contents: Data())
+
+            context.coordinator.bootstrap()
+
+            XCTAssertFalse(context.coordinator.isEnabled)
+            XCTAssertTrue(UserDefaults.standard.bool(forKey: PerchSettings.showsSmartPerch))
         }
     }
 
@@ -144,6 +158,7 @@ final class SmartPerchCoordinatorTests: XCTestCase {
         let keys = [
             PerchSettings.smartPerchEnabled,
             PerchSettings.labsUnlocked,
+            PerchSettings.showsSmartPerch,
             PerchSettings.smartPerchAutoEnabledNames,
             PerchSettings.showsLabels,
             PerchSettings.sizePreset,

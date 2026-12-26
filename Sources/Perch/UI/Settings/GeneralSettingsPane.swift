@@ -7,11 +7,13 @@ struct GeneralSettingsPane: View {
     @ObservedObject var smartPerch: SmartPerchCoordinator
     let clipboard: ClipboardCoordinator
     /// Unlocks Labs and brings its tab forward.
-    let onRevealLabs: () -> Void
+    let onRevealLabs: (LabsAccess.Door) -> Void
     let onShowWelcome: () -> Void
     let onReportProblem: () -> Void
     @ObservedObject var troubleshooting: TroubleshootingPresentation
     @State private var launchAtLogin = false
+    @State private var madeByClicks = 0
+    @State private var madeByClicksEnd: Task<Void, Never>?
     @AppStorage(PerchSettings.showsMenuBarIcon) private var showsMenuBarIcon = true
 
     var body: some View {
@@ -36,9 +38,9 @@ struct GeneralSettingsPane: View {
                     }
                 }
                 LabeledContent("Made by", value: "Max")
-                    // The way into Labs: five clicks. Nothing about the row suggests it.
+                    // The way into Labs. Nothing about the row suggests it.
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 5, perform: onRevealLabs)
+                    .onTapGesture { countMadeByClick() }
                 HStack {
                     Button("Troubleshoot") { troubleshooting.isPresented = true }
                     Button("Run Setup Again", action: onShowWelcome)
@@ -49,6 +51,20 @@ struct GeneralSettingsPane: View {
         .formStyle(.grouped)
         .sheet(isPresented: $troubleshooting.isPresented) {
             TroubleshootingView(clipboard: clipboard, onReportProblem: onReportProblem)
+        }
+    }
+
+    /// Waits for the clicking to stop. Opening Labs at five would put its switches under the
+    /// rest of ten clicks.
+    private func countMadeByClick() {
+        madeByClicks += 1
+        madeByClicksEnd?.cancel()
+        madeByClicksEnd = Task {
+            try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+            guard !Task.isCancelled else { return }
+            let door = LabsAccess.Door(clicks: madeByClicks)
+            madeByClicks = 0
+            if let door { onRevealLabs(door) }
         }
     }
 

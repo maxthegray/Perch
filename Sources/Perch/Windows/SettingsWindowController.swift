@@ -73,7 +73,7 @@ final class SettingsWindowController {
             view: GeneralSettingsPane(
                 smartPerch: smartPerch,
                 clipboard: clipboard,
-                onRevealLabs: { [weak self] in self?.revealLabs() },
+                onRevealLabs: { [weak self] in self?.revealLabs($0) },
                 onShowWelcome: { [weak self] in self?.onShowWelcome?() },
                 onReportProblem: { [weak self] in self?.onReportProblem?() },
                 troubleshooting: troubleshooting
@@ -141,8 +141,8 @@ final class SettingsWindowController {
     }
 
     /// Unlocks Labs and brings its tab forward. Every feature inside stays off.
-    private func revealLabs() {
-        LabsAccess.unlock()
+    private func revealLabs(_ door: LabsAccess.Door) {
+        LabsAccess.open(door)
         guard let tabs = window?.contentViewController as? NSTabViewController else { return }
         syncLabsPane(in: tabs)
         if let index = tabs.tabViewItems.firstIndex(where: { $0.label == Self.labsPaneLabel }) {
