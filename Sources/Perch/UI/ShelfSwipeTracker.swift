@@ -31,6 +31,8 @@ struct ShelfSwipeTracker {
     }
 
     private static let stepDistance: CGFloat = 60
+    /// How far the card gives before it steps.
+    static let maximumPull = stepDistance / 2
     /// A mouse wheel has no phases, so a pause ends one turn of it.
     private static let wheelPause: TimeInterval = 0.25
 
@@ -38,7 +40,7 @@ struct ShelfSwipeTracker {
     private var sum: CGFloat = 0
     private var lastEvent = -TimeInterval.infinity
 
-    mutating func handle(_ input: Input, canStep: (Int) -> Bool) -> Result {
+    mutating func handle(_ input: Input) -> Result {
         let isWheel = input.phase.isEmpty && input.momentumPhase.isEmpty
         if input.phase == .began || input.phase == .mayBegin
             || (isWheel && input.time - lastEvent > Self.wheelPause) {
@@ -62,14 +64,10 @@ struct ShelfSwipeTracker {
         }
 
         sum += input.deltaX
-        let direction = sum < 0 ? 1 : -1
-        let canStep = canStep(direction)
-        if canStep, abs(sum) > Self.stepDistance {
+        if abs(sum) > Self.stepDistance {
             state = .spent
-            return .step(direction)
+            return .step(sum < 0 ? 1 : -1)
         }
-        if isWheel { return .swallowed }
-        let distance = min(abs(sum), 90) * (canStep ? 0.5 : 0.2)
-        return .pull(sum < 0 ? -distance : distance)
+        return isWheel ? .swallowed : .pull(sum / 2)
     }
 }

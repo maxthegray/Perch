@@ -33,6 +33,74 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertEqual(fixture.store.items.map(\.id), [added.id] + order)
     }
 
+    // MARK: Copied files
+
+    func testACopiedFileStillPastesAfterItsShelfIsPutAway() throws {
+        for keepsHistory in [false, true] {
+            let fixture = try SavedShelvesFixture()
+            defer { fixture.remove() }
+            let clipboard = try CopiedFiles(fixture, keepsHistory: keepsHistory)
+            defer { clipboard.remove() }
+            let items = try [fixture.addItem("My essay é.pdf"), fixture.addItem("b.pdf")]
+            clipboard.coordinator.copy(items)
+
+            fixture.shelves.newShelf()
+
+            XCTAssertEqual(clipboard.urls.map(\.lastPathComponent), ["My essay é.pdf", "b.pdf"])
+            for url in clipboard.urls {
+                XCTAssertEqual(try? Data(contentsOf: url), Data("payload".utf8), "history on: \(keepsHistory)")
+            }
+        }
+    }
+
+    func testACopiedFileStillPastesWhenAReturnMovesItToMain() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        let clipboard = try CopiedFiles(fixture, keepsHistory: false)
+        defer { clipboard.remove() }
+        try fixture.addItem("a.pdf")
+        fixture.shelves.newShelf()
+        fixture.shelves.open(try XCTUnwrap(fixture.library.shelves().first).id)
+        clipboard.coordinator.copy(fixture.store.items)
+
+        fixture.shelves.returnAllItems()
+
+        XCTAssertEqual(fixture.library.shelves(), [])
+        XCTAssertEqual(clipboard.urls.count, 1)
+        XCTAssertEqual(try Data(contentsOf: clipboard.urls[0]), Data("payload".utf8))
+    }
+
+    /// Something copied since then, in any app, is not Perch's to touch.
+    func testANewShelfLeavesOtherCopiesAlone() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        let clipboard = try CopiedFiles(fixture, keepsHistory: false)
+        defer { clipboard.remove() }
+        let item = try fixture.addItem("a.pdf")
+        clipboard.coordinator.copy([item])
+        clipboard.pasteboard.clearContents()
+        clipboard.pasteboard.setString("newer", forType: .string)
+        let changeCount = clipboard.pasteboard.changeCount
+
+        fixture.shelves.newShelf()
+
+        XCTAssertEqual(clipboard.pasteboard.changeCount, changeCount)
+        XCTAssertEqual(clipboard.pasteboard.string(forType: .string), "newer")
+    }
+
+    func testAShelfThatCouldNotBePutAwayLeavesTheCopyAlone() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        let clipboard = try CopiedFiles(fixture, keepsHistory: false)
+        defer { clipboard.remove() }
+        clipboard.coordinator.copy([try fixture.addItem("a.pdf")])
+        fixture.shelves.moveItem = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+
+        fixture.shelves.newShelf()
+
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(clipboard.urls.first)), Data("payload".utf8))
+    }
+
     func testAPutAwayShelfIsNamedAfterItsFirstItem() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
@@ -173,6 +241,31 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertNil(fixture.shelves.openShelf)
         XCTAssertTrue(fixture.store.items.isEmpty)
         XCTAssertEqual(fixture.library.shelves(), [apps])
+    }
+
+    /// Max: "swiping left all the way should create the default shelf again".
+    func testSwipingPastTheLastShelfBringsBackAnEmptyMain() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        for name in ["a.pdf", "b.pdf"] {
+            try fixture.addItem(name)
+            fixture.shelves.newShelf()
+        }
+        fixture.shelves.open(fixture.library.shelves()[0].id)
+        func swipe(_ step: Int) { fixture.shelves.open(fixture.shelves.pile().shelfID(swiping: step)) }
+
+        var visited: [String] = []
+        for _ in 0..<4 { swipe(1); visited.append(fixture.shelves.openShelf?.name ?? "default") }
+
+        XCTAssertEqual(visited, ["a", "default", "b", "a"])
+        swipe(1)
+        XCTAssertTrue(fixture.store.items.isEmpty)
+        XCTAssertEqual(fixture.library.shelves().map(\.name), ["b", "a"], "swiping never saves an empty shelf")
+        let dropped = try fixture.addItem("new.pdf")
+        swipe(1)
+        XCTAssertEqual(fixture.shelves.pile().map(\.name), ["", "b", "a"])
+        swipe(-1)
+        XCTAssertEqual(fixture.store.items.map(\.id), [dropped.id])
     }
 
     func testAMainWithSomethingOnItStaysInThePile() throws {
@@ -1096,5 +1189,30 @@ private final class SavedShelvesFixture {
         guard ownsFiles else { return }
         try? FileManager.default.removeItem(at: rootURL)
         defaults.removePersistentDomain(forName: suite)
+    }
+}
+
+/// A clipboard of its own, told about moved items like the real one.
+@MainActor
+private final class CopiedFiles {
+    let pasteboard = NSPasteboard(name: .init("PerchTests-\(UUID().uuidString)"))
+    let coordinator: ClipboardCoordinator
+    private let savedSwitch = UserDefaults.standard.object(forKey: PerchSettings.clipboardEnabled)
+
+    var urls: [URL] { pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? [] }
+
+    init(_ fixture: SavedShelvesFixture, keepsHistory: Bool) throws {
+        coordinator = ClipboardCoordinator(
+            databaseURL: fixture.rootURL.appendingPathComponent("clipboard.sqlite"),
+            shelfFilesDirectory: fixture.holding.root, pasteboard: pasteboard
+        )
+        if keepsHistory { coordinator.setEnabled(true) }
+        fixture.shelves.didMoveItems = { [unowned self] in coordinator.shelfItemsMoved($0) }
+    }
+
+    func remove() {
+        coordinator.setEnabled(false)
+        UserDefaults.standard.set(savedSwitch, forKey: PerchSettings.clipboardEnabled)
+        pasteboard.releaseGlobally()
     }
 }

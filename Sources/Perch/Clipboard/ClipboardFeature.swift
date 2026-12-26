@@ -98,6 +98,24 @@ final class ClipboardFeature {
         refresh()
     }
 
+    /// Whether Perch wrote what is on the clipboard now.
+    var ownsClipboard: Bool { watcher.isOwnWrite }
+
+    /// Keeps clips of files on the shelf working after their folders moved. `rewrite`
+    /// updates the clipboard itself, and returns whether it did.
+    func shelfItemsMoved(_ moves: FolderMoves, rewrite: () -> Bool = { false }) {
+        poll()
+        if rewrite() { watcher.skipOwnWrite() }
+        queue.sync {
+            do {
+                try store.follow(moves)
+            } catch {
+                NSLog("Perch could not update the clipboard history: \(error)")
+            }
+        }
+        refresh()
+    }
+
     func setHistoryLimit(_ limit: Int) throws {
         try queue.sync { try store.setLimit(limit) }
         refresh()

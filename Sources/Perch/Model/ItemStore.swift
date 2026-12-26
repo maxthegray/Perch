@@ -215,10 +215,12 @@ final class ItemStore: ObservableObject {
     ///
     /// The destination's index is written first, so an interruption leaves each folder in
     /// one place and listed by the index beside it. A move that fails is undone and thrown.
+    /// Returns where each item's folder went.
+    @discardableResult
     func moveItems(
         to destination: HoldingDirectory,
         using move: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
-    ) throws {
+    ) throws -> [URL: URL] {
         let moving = items
         let existing = Self.itemIDs(in: destination)
         try FileManager.default.createDirectory(at: destination.itemsDir, withIntermediateDirectories: true)
@@ -248,6 +250,7 @@ final class ItemStore: ObservableObject {
         }
         items = []
         persistIndexOrLogFailure()
+        return Dictionary(uniqueKeysWithValues: moved.map { ($0.directoryURL, destination.itemDir($0.id)) })
     }
 
     /// Insert an item at `index` (nil = front) and update `index.json`.

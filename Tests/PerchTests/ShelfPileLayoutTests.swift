@@ -121,26 +121,27 @@ final class ShelfPileLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(end.spread.last!.maxY, end.spreadWindow.maxY)
     }
 
-    func testNeighborsRunFromTheDefaultShelfThroughTheSavedOnes() {
-        func entries(open: Int) -> [ShelfPileEntry] {
-            (0..<3).map { ShelfPileEntry(shelfID: $0 == 0 ? nil : UUID(), name: "", itemCount: 0, previews: [], isOpen: $0 == open) }
+    func testSwipingGoesRoundInALoopThroughTheDefaultShelf() {
+        let one = UUID(), two = UUID()
+        func entries(_ ids: [UUID?], open: UUID?) -> [ShelfPileEntry] {
+            ids.map { ShelfPileEntry(shelfID: $0, name: "", itemCount: 0, previews: [], isOpen: $0 == open) }
         }
-        let first = entries(open: 0), last = entries(open: 2)
-        XCTAssertNil(first.neighbor(-1))
-        XCTAssertEqual(first.neighbor(1)?.id, first[1].id)
-        XCTAssertEqual(last.neighbor(-1)?.id, last[1].id)
-        XCTAssertNil(last.neighbor(1))
-        XCTAssertNil([ShelfPileEntry]().neighbor(1))
+        // With something on the default shelf, and with it empty and left out of the pile.
+        for ids in [[nil, one, two], [one, two]] as [[UUID?]] {
+            XCTAssertTrue(entries(ids, open: one).canSwipe)
+            XCTAssertEqual(entries(ids, open: one).shelfID(swiping: 1), two)
+            XCTAssertNil(entries(ids, open: two).shelfID(swiping: 1), "all the way one way is the default shelf")
+            XCTAssertEqual(entries(ids, open: two).shelfID(swiping: -1), one)
+            XCTAssertNil(entries(ids, open: one).shelfID(swiping: -1), "and so is all the way back")
+        }
+        let home = entries([nil, one, two], open: nil)
+        XCTAssertEqual(home.shelfID(swiping: 1), one)
+        XCTAssertEqual(home.shelfID(swiping: -1), two, "back the way you came")
     }
 
-    /// A floating card may sit level with the Dock, and stays there when its handle opens.
-    func testACardThatGrowsWhereItFloatsKeepsItsBottom() {
-        func bottom(_ bottom: CGFloat, height: CGFloat) -> CGFloat {
-            ShelfController.floatingCardBottom(keeping: bottom, height: height, floor: 24, ceiling: 900)
-        }
-        XCTAssertEqual(bottom(24, height: 700), 24)
-        XCTAssertEqual(bottom(300, height: 200), 300)
-        XCTAssertEqual(bottom(300, height: 700), 200, "no room above")
-        XCTAssertEqual(bottom(3, height: 200), 3, "beside the Dock, lower than a card can be dragged")
+    func testThereIsNothingToSwipeToWithoutSavedShelves() {
+        XCTAssertFalse([ShelfPileEntry]().canSwipe)
+        XCTAssertFalse([ShelfPileEntry(shelfID: nil, name: "", itemCount: 3, previews: [], isOpen: true)].canSwipe)
+        XCTAssertTrue([ShelfPileEntry(shelfID: UUID(), name: "", itemCount: 3, previews: [], isOpen: true)].canSwipe)
     }
 }

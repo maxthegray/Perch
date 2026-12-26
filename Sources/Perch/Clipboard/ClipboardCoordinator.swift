@@ -14,6 +14,7 @@ final class ClipboardCoordinator: ObservableObject {
     private let shelfFilesDirectory: URL?
     private let pasteboard: NSPasteboard
     private var feature: ClipboardFeature?
+    private var copiedChangeCount: Int?
 
     init(databaseURL: URL, shelfFilesDirectory: URL? = nil, pasteboard: NSPasteboard = .general) {
         self.databaseURL = databaseURL
@@ -74,7 +75,21 @@ final class ClipboardCoordinator: ObservableObject {
             NSSound.beep()
             return
         }
+        copiedChangeCount = pasteboard.changeCount
         feature?.noteOwnWrite()
+    }
+
+    /// A copied file is only its location, so it follows the file when its shelf is put away.
+    func shelfItemsMoved(_ folders: [URL: URL]) {
+        let moves = FolderMoves(folders)
+        let isOwnCopy = copiedChangeCount == pasteboard.changeCount || feature?.ownsClipboard == true
+        let rewrite = { [pasteboard] in isOwnCopy && ShelfClipboard.follow(moves, on: pasteboard) }
+        if let feature {
+            feature.shelfItemsMoved(moves, rewrite: rewrite)
+        } else {
+            _ = rewrite()
+        }
+        if isOwnCopy { copiedChangeCount = pasteboard.changeCount }
     }
 
     func clearHistory() {

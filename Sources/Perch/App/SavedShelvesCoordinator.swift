@@ -53,6 +53,9 @@ final class SavedShelvesCoordinator {
     )
     var moveItem: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
 
+    /// Item folders that moved to another shelf, from the old place to the new one.
+    var didMoveItems: ([URL: URL]) -> Void = { _ in }
+
     /// Called before the items change. The Bool says whether the user asked to see the
     /// shelf, so it must stay up.
     var willSwitch: (Bool) -> Void = { _ in }
@@ -218,7 +221,7 @@ final class SavedShelvesCoordinator {
         let shelf = try library.create(name: library.name(for: Self.shelfName(after: first)))
         let holding = library.holding(for: shelf.id)
         do {
-            try working.moveItems(to: holding, using: moveItem)
+            didMoveItems(try working.moveItems(to: holding, using: moveItem))
         } catch {
             if ItemStore.itemIDs(in: holding).isEmpty {
                 library.remove(shelf.id, sparingRetiredItems: false)
@@ -290,7 +293,7 @@ final class SavedShelvesCoordinator {
         let returned = working.returnToOrigin(working.items, keepingUnreturnable: true)
         do {
             if !working.items.isEmpty {
-                try working.moveItems(to: library.root, using: moveItem)
+                didMoveItems(try working.moveItems(to: library.root, using: moveItem))
             }
         } catch {
             NSLog("Perch could not empty the saved shelf: \(error)")

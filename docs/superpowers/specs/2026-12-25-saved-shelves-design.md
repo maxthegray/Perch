@@ -64,8 +64,12 @@ On the card:
   name and the item count. Main is a house without a name. Clicking a row opens it. Pointing at one shows a
   pencil and a trash can. The trash asks first, like Delete Shelf, and leaves the list open. Moving the pointer away, Escape or a click between rows closes the list.
 - **Swiping.** Two fingers sideways on the card go through the shelves, Main first and then newest to
-  oldest. One swipe is one shelf, however long it coasts. The card follows the fingers a little, springs
-  back from a small nudge, and barely gives at either end. The old card flies off the way the fingers went.
+  oldest, then round to Main again. Max: "swiping left all the way should create the default shelf again".
+  Main is always in the loop, even empty and left out of the pile, so all the way in either direction is a
+  fresh shelf. One swipe is one shelf, however long it coasts. The card follows the fingers a little and
+  springs back from a small nudge. The old card flies off the way the fingers went. While it gives way, a
+  label beside it names the shelf it is heading for, or shows the house for Main. It is on the side that
+  shelf comes from, or the open side when the card is against the edge of the screen, never on the card.
 - **The round button** hangs from the card's bottom edge, low enough to stay clear of the items, and only
   shows under the pointer: a **+** for New Shelf on
   Main, a house back to Main anywhere else. An empty Main has no button when it is open, and nothing worth
@@ -149,6 +153,7 @@ New:
   card is translucent, so nothing is drawn behind it.
 - `UI/ShelfSwipeTracker.swift`: tells a swipe from a scroll and turns it into single steps.
 - `Windows/ShelfCardFlight.swift`: the picture of the old card that flies off or sinks into the pile.
+- `Windows/ShelfSwipeLabel.swift`: the name of the shelf a swipe is heading for.
 - `Windows/ShelfCardPull.swift`: the card giving way under a swipe. Anything else that moves or resizes the
   card meanwhile wins.
 - `UI/InlineRename.swift`: the text field for names, shared by the rows, the card and the pile.
@@ -168,7 +173,9 @@ Changed:
 - `ShelfController`: keeps the card high enough for the edges under it. Late promised files are added to their item on whichever shelf holds it. Today
   an item missing from the open shelf means the late file is deleted. Arrival exclusions also cover
   closed shelves, so their files are never offered as new downloads.
-- `ClipboardCoordinator`: its check for clips of deleted shelf files covers `shelves/` too.
+- `ClipboardCoordinator`: its check for clips of deleted shelf files covers `shelves/` too. A copied file
+  is only its location, so when items move to another shelf, the clipboard (if Perch wrote it) and the
+  clipboard history are pointed at the new place.
 - `ThumbnailStore`: forgets failed previews on a switch, so a preview interrupted by a save retries.
 - Smart Perch: reloads its stored names and suggestions after a switch.
 - `ShelfSettingsPane`: the "Multiple shelves" switch.
@@ -181,8 +188,6 @@ go back. Return All Items relies on this to know what to move to Main.
 
 ## Known limits
 
-- A copied shelf file, on the clipboard or in the clipboard history, points at its old location once
-  its shelf is saved, so it no longer pastes. The file itself is safe on the saved shelf.
 - A promised file that arrives after the 30-second timeout, for an item that has since been saved,
   is not added to that item.
 
@@ -207,7 +212,7 @@ keyboard shortcuts, and remembering a shelf's position or size.
 - An empty Main is in neither the pile nor the menu while another shelf is open, unless the setting is off.
 - Turning the setting off keeps the submenu while saved shelves exist, and hides it when none do.
 - Every blocked condition disables switching.
-- Swipes: one step each, nudges, both ends, vertical scrolling, coasting and mouse wheels.
+- Swipes: one step each, nudges, the loop through Main, vertical scrolling, coasting and mouse wheels.
 - Deleting a closed shelf: asks first, leaves the open shelf alone, and keeps a shelf something arrived on.
 - The pile: where edges and rows are drawn and clicked, keeping up with the card, room at the bottom of the
   screen, renaming, and letting drags through.

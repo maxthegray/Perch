@@ -16,14 +16,10 @@ final class ShelfSwipeTrackerTests: XCTestCase {
         _ dx: CGFloat = 0,
         _ dy: CGFloat = 0,
         momentum: NSEvent.Phase = [],
-        after pause: TimeInterval = 0.01,
-        canStep: (Int) -> Bool = { _ in true }
+        after pause: TimeInterval = 0.01
     ) -> ShelfSwipeTracker.Result {
         clock += pause
-        return tracker.handle(
-            .init(phase: phase, momentumPhase: momentum, deltaX: dx, deltaY: dy, time: clock),
-            canStep: canStep
-        )
+        return tracker.handle(.init(phase: phase, momentumPhase: momentum, deltaX: dx, deltaY: dy, time: clock))
     }
 
     func testPushingLeftGoesDeeperAndPushingRightComesBack() {
@@ -61,12 +57,6 @@ final class ShelfSwipeTrackerTests: XCTestCase {
         _ = send(.changed, -50)
         XCTAssertEqual(send(.changed, 40), .pull(-5))
         XCTAssertEqual(send(.cancelled), .release)
-    }
-
-    func testPastTheLastShelfTheCardOnlyGivesALittle() {
-        _ = send(.began)
-        XCTAssertEqual(send(.changed, -400, canStep: { _ in false }), .pull(-18))
-        XCTAssertEqual(send(.ended), .release)
     }
 
     func testScrollingTheRowsIsLeftAloneEvenIfItDriftsSideways() {

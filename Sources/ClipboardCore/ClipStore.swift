@@ -106,6 +106,56 @@ public final class ClipStore: @unchecked Sendable {
         }
     }
 
+    /// Points clips of files in moved folders at their new place, keeping their order.
+    public func follow(_ moves: FolderMoves) throws {
+        try database.write { db in
+            let clips = try Row.fetchAll(
+                db, sql: "SELECT id, filePaths FROM clip WHERE kind = ?", arguments: [ClipKind.file.rawValue]
+            )
+            for clip in clips {
+                let paths: String = clip["filePaths"]
+                guard paths.components(separatedBy: "\n").contains(where: {
+                    moves.newPlace(of: URL(fileURLWithPath: $0, isDirectory: false)) != nil
+                }) else { continue }
+                try follow(moves, clip: clip["id"], in: db)
+            }
+        }
+    }
+
+    private func follow(_ moves: FolderMoves, clip id: Int64, in db: Database) throws {
+        let rows = try Row.fetchAll(
+            db,
+            sql: "SELECT id, itemIndex, type, data FROM clipRepresentation WHERE clipID = ? ORDER BY position",
+            arguments: [id]
+        )
+        var items: [Int: ClipPasteboardItem] = [:]
+        for row in rows {
+            let index: Int = row["itemIndex"]
+            let type: String = row["type"]
+            var data: Data = row["data"]
+            if type == ClipCapturePolicy.fileURLType, let moved = moves.newPlace(ofFileURLData: data) {
+                data = moved
+                let rowID: Int64 = row["id"]
+                try db.execute(
+                    sql: "UPDATE clipRepresentation SET data = ? WHERE id = ?", arguments: [data, rowID]
+                )
+            }
+            let item = items[index]
+            items[index] = ClipPasteboardItem(
+                types: (item?.types ?? []) + [type],
+                data: (item?.data ?? [:]).merging([type: data]) { $1 }
+            )
+        }
+        guard let capture = ClipCapturePolicy.capture(items.keys.sorted().compactMap { items[$0] }) else { return }
+        try db.execute(
+            sql: "DELETE FROM clip WHERE contentHash = ? AND id != ?", arguments: [capture.contentHash, id]
+        )
+        try db.execute(
+            sql: "UPDATE clip SET contentHash = ?, searchText = ?, filePaths = ? WHERE id = ?",
+            arguments: [capture.contentHash, capture.searchText, capture.filePaths.joined(separator: "\n"), id]
+        )
+    }
+
     /// Changes the cap and drops anything older than the new one right away.
     public func setLimit(_ newLimit: Int) throws {
         try database.write { db in

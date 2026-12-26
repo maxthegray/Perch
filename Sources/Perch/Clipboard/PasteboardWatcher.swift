@@ -43,6 +43,15 @@ final class PasteboardWatcher {
         ownChangeCount = pasteboard.changeCount
     }
 
+    /// Whether Perch wrote what is on the pasteboard now.
+    var isOwnWrite: Bool { ownChangeCount == pasteboard.changeCount }
+
+    /// Call right after Perch rewrites a copy the history already has.
+    func skipOwnWrite() {
+        noteOwnWrite()
+        lastChangeCount = ownChangeCount
+    }
+
     /// Checks now instead of waiting for the next tick.
     func poll() {
         let changeCount = pasteboard.changeCount

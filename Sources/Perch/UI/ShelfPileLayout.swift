@@ -15,9 +15,19 @@ struct ShelfPileEntry: Identifiable {
 }
 
 extension [ShelfPileEntry] {
-    func neighbor(_ step: Int) -> ShelfPileEntry? {
-        guard let open = firstIndex(where: \.isOpen), indices.contains(open + step) else { return nil }
-        return self[open + step]
+    /// Swiping goes round through the saved shelves and the main one, which is there to
+    /// swipe to even while it is empty and left out of the pile.
+    private var loop: [UUID?] {
+        [nil] + map(\.shelfID).filter { $0 != nil }
+    }
+
+    var canSwipe: Bool { loop.count > 1 }
+
+    /// The shelf a swipe leads to, nil being the main one.
+    func shelfID(swiping step: Int) -> UUID? {
+        let loop = loop
+        guard let open = first(where: \.isOpen), let index = loop.firstIndex(of: open.shelfID) else { return nil }
+        return loop[(index + step + loop.count) % loop.count]
     }
 }
 
@@ -29,6 +39,7 @@ struct ShelfPileLayout {
 
     /// Any more and it no longer looks like a pile. The rest hide behind the last one.
     private static let edges: [CGFloat] = [8, 7, 6, 5, 4]
+    static let fullEdgesHeight = edges.reduce(0, +)
     static let shelfHeight: CGFloat = 44
     static let gap: CGFloat = 6
     static let rowStep = shelfHeight + gap

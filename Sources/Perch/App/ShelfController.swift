@@ -18,6 +18,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     private let pile: ShelfPileController
     private var swipe = ShelfSwipeTracker()
     private let cardPull: ShelfCardPull
+    private let swipeLabel = ShelfSwipeLabel()
     private var pileCancellables: Set<AnyCancellable> = []
     private var savedShelvesSettingObserver: NSObjectProtocol?
     /// Dropped files still being copied or handed over by their app.
@@ -1531,6 +1532,14 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         return clampedOnScreen(target, on: screen)
     }
 
+    /// Where a floating card's bottom goes when its height changes: nowhere, unless its top
+    /// would leave the screen.
+    nonisolated static func floatingCardBottom(
+        keeping bottom: CGFloat, height: CGFloat, floor: CGFloat, ceiling: CGFloat
+    ) -> CGFloat {
+        min(bottom, max(floor, ceiling - height))
+    }
+
     /// Keep a frame whose vertical position was pinned — to a held bottom edge, rather
     /// than recomputed — fully on its screen.
     ///
@@ -1540,14 +1549,6 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     /// afterwards keeps the contract for every size that fits and gives up the pin only
     /// when honoring it would put content where it cannot be seen. Mirrors the clamp in
     /// `removalFrameKeepingTop`.
-    /// Where a floating card's bottom goes when its height changes: nowhere, unless its top
-    /// would leave the screen.
-    nonisolated static func floatingCardBottom(
-        keeping bottom: CGFloat, height: CGFloat, floor: CGFloat, ceiling: CGFloat
-    ) -> CGFloat {
-        min(bottom, max(floor, ceiling - height))
-    }
-
     private func clampedOnScreen(_ frame: NSRect, on screen: NSScreen?) -> NSRect {
         guard let screen else { return frame }
         let visible = screen.visibleFrame
@@ -3785,6 +3786,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         }
         savedShelves.renameInPlace = { [weak self] in self?.hostView.beginShelfRename() ?? false }
         savedShelves.pileChanged = { [weak self] in self?.pile.reload() }
+        savedShelves.didMoveItems = { [weak self] in self?.clipboard.shelfItemsMoved($0) }
         hostView.onRenameShelfRequested = { [weak self] in self?.savedShelves.renameOpenShelf() }
         hostView.onRenameShelf = { [weak self] name in self?.savedShelves.renameOpenShelf(to: name) }
         connectPile()
@@ -3848,7 +3850,10 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         hostView.onScroll = { [weak self] in self?.handleSwipe($0) ?? false }
         pile.onScroll = { [weak self] in self?.handleSwipe($0) ?? false }
         // While the card gives way, the pile stays where it is.
-        cardPull.onChange = { [weak self] in self?.pile.setRestingCard($0) }
+        cardPull.onChange = { [weak self] in
+            self?.pile.setRestingCard($0)
+            if $0 == nil { self?.swipeLabel.hide() }
+        }
         windowController.onPhaseChange = { [weak self] in self?.pile.cardPhaseDidChange($0, isPeeking: $1) }
 
         // Published before the change; the button reads the state after it.
@@ -3894,7 +3899,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
     // MARK: Swiping between shelves
 
     private func handleSwipe(_ event: NSEvent) -> Bool {
-        guard panel.isVisible, pile.entries.count > 1 else { return false }
+        guard panel.isVisible, pile.entries.canSwipe else { return false }
         let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
         let result = swipe.handle(
             ShelfSwipeTracker.Input(
@@ -3903,32 +3908,45 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
                 deltaX: event.scrollingDeltaX * scale,
                 deltaY: event.scrollingDeltaY * scale,
                 time: event.timestamp
-            ),
-            canStep: { pile.entries.neighbor($0) != nil }
+            )
         )
         switch result {
         case .notASwipe: return false
         case .swallowed: break
         case let .pull(distance):
-            if !hostView.isDraggingShelf { cardPull.pull(by: distance) }
-        case .release: cardPull.letGo()
+            if !hostView.isDraggingShelf { pullCard(by: distance) }
+        case .release:
+            cardPull.letGo()
+            swipeLabel.hide()
         case let .step(step): stepThroughPile(step)
         }
         return true
     }
 
+    private func pullCard(by distance: CGFloat) {
+        cardPull.pull(by: distance)
+        // The open list already says where everything is.
+        guard distance != 0, !pile.isSpread, let card = cardPull.restingFrame else { return swipeLabel.hide() }
+        swipeLabel.show(
+            pile.entries.hint(swiping: distance < 0 ? 1 : -1),
+            pulled: distance, card: card, over: panel, theme: themeStore.theme
+        )
+    }
+
     private func stepThroughPile(_ step: Int) {
-        guard let next = pile.entries.neighbor(step), !beepsIfBusy() else {
+        guard !beepsIfBusy() else {
             cardPull.letGo()
+            swipeLabel.hide()
             return
         }
         markRevealUsed()
+        let next = pile.entries.shelfID(swiping: step)
         let pulled = panel.frame
         let picture = ShelfCardFlight.picture(of: panel)
         cardPull.end()
         let card = panel.frame
         pile.setSpread(false)
-        savedShelves.open(next.shelfID)
+        savedShelves.open(next)
         pile.holdPointer(at: card, catchesScrolls: true)
         if let picture {
             ShelfCardFlight.throwAside(

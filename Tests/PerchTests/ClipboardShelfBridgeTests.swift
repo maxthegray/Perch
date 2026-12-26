@@ -101,6 +101,43 @@ final class ClipboardShelfBridgeTests: XCTestCase {
         XCTAssertEqual(clips.map(\.filePaths), [[outside.path]], "only Perch's own files are cleaned up after")
     }
 
+    func testAMovedShelfFileKeepsItsPlaceInTheHistory() async throws {
+        let item = try shelfFile(named: "notes.txt")
+        XCTAssertTrue(ShelfClipboard.copy([item], to: pasteboard))
+        feature.noteOwnWrite()
+        feature.poll()
+        try await waitForClips(1)
+        copyText("newer")
+        try await waitForClips(2)
+        let new = holding.itemsDir.appendingPathComponent("elsewhere", isDirectory: true)
+        try FileManager.default.moveItem(at: item.directoryURL, to: new)
+
+        feature.shelfItemsMoved(FolderMoves([item.directoryURL: new]))
+        feature.dropDeadShelfClips()
+
+        XCTAssertEqual(clips.map(\.title), ["newer", "notes.txt"])
+        let path = try XCTUnwrap(clips.last?.filePaths.first)
+        XCTAssertTrue(path.hasPrefix(new.path + "/"), path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: path))
+    }
+
+    /// The history checks for new copies twice a second, so a quick + can beat it.
+    func testAFileCopiedRightBeforeTheMoveIsStillInTheHistory() async throws {
+        let item = try shelfFile(named: "notes.txt")
+        XCTAssertTrue(ShelfClipboard.copy([item], to: pasteboard))
+        feature.noteOwnWrite()
+        let new = holding.itemsDir.appendingPathComponent("elsewhere", isDirectory: true)
+        try FileManager.default.moveItem(at: item.directoryURL, to: new)
+
+        feature.shelfItemsMoved(FolderMoves([item.directoryURL: new]))
+        feature.poll()
+
+        try await waitForClips(1)
+        XCTAssertEqual(clips.count, 1)
+        XCTAssertTrue(try XCTUnwrap(clips.first?.filePaths.first).hasPrefix(new.path + "/"))
+        XCTAssertNil(clips.first?.sourceBundleID)
+    }
+
     func testDroppingAShelfDragOnThePopupKeepsTheItemOnTheShelf() async throws {
         let item = try shelfFile(named: "notes.txt")
         let source = ItemDragSource(items: [item], copiesItems: false)

@@ -36,6 +36,27 @@ enum ShelfClipboard {
         pasteboard.clearContents()
         return pasteboard.writeObjects(copies)
     }
+
+    /// Points copied files in moved folders at their new place. Returns false, leaving the
+    /// pasteboard alone, when none of them moved.
+    static func follow(_ moves: FolderMoves, on pasteboard: NSPasteboard) -> Bool {
+        var changed = false
+        let copies = (pasteboard.pasteboardItems ?? []).map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types where ClipCapturePolicy.isStoredType(type.rawValue) {
+                guard var data = item.data(forType: type) else { continue }
+                if type == .fileURL, let moved = moves.newPlace(ofFileURLData: data) {
+                    data = moved
+                    changed = true
+                }
+                copy.setData(data, forType: type)
+            }
+            return copy
+        }
+        guard changed else { return false }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects(copies)
+    }
 }
 
 extension ClipPasteboardItem {

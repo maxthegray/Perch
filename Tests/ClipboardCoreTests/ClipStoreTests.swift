@@ -14,6 +14,35 @@ final class ClipStoreTests: XCTestCase {
         try? FileManager.default.removeItem(at: databaseURL.deletingLastPathComponent())
     }
 
+    func testAMovedFolderKeepsItsClipsAndTheirOrder() throws {
+        let store = try ClipStore(databaseURL: databaseURL)
+        let old = URL(fileURLWithPath: "/shelf/items/A", isDirectory: true)
+        let new = URL(fileURLWithPath: "/shelf/saved/items/A", isDirectory: true)
+        let app = old.appendingPathComponent("My app.app", isDirectory: true)
+        let note = URL(fileURLWithPath: "/elsewhere/note.txt")
+        let neighbor = URL(fileURLWithPath: "/shelf/items/AB/other.txt")
+        try store.record(files([app, note]), sourceBundleID: "a", at: date(1))
+        try store.record(files([neighbor]), sourceBundleID: "b", at: date(2))
+        try store.record(capture("/shelf/items/A/My app.app"), sourceBundleID: nil, at: date(3))
+
+        try store.follow(FolderMoves([old: new]))
+
+        let recent = try store.recent()
+        XCTAssertEqual(recent.map(\.title), ["/shelf/items/A/My app.app", "other.txt", "My app.app, note.txt"])
+        XCTAssertEqual(recent[1].filePaths, [neighbor.path])
+        XCTAssertEqual(recent[2].filePaths, ["/shelf/saved/items/A/My app.app", note.path])
+        XCTAssertFalse(recent[2].searchText.contains("/shelf/items/"))
+        XCTAssertEqual(recent[2].sourceBundleID, "a")
+        XCTAssertEqual(
+            try store.representations(for: recent[2].id).map { String(decoding: $0.data, as: UTF8.self) },
+            ["file:///shelf/saved/items/A/My%20app.app/", note.absoluteString]
+        )
+
+        let moved = new.appendingPathComponent("My app.app", isDirectory: true)
+        let again = try store.record(files([moved, note]), sourceBundleID: nil, at: date(4))
+        XCTAssertEqual(again, recent[2].id, "copying it again must not list it twice")
+    }
+
     func testRecentListsNewestFirst() throws {
         let store = try ClipStore(databaseURL: databaseURL)
         try store.record(capture("one"), sourceBundleID: "a", at: date(1))
@@ -138,6 +167,15 @@ final class ClipStoreTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: databaseURL.path))
         XCTAssertEqual(try ClipStore(databaseURL: databaseURL).recent(), [])
+    }
+
+    private func files(_ urls: [URL]) throws -> ClipCapture {
+        try XCTUnwrap(ClipCapturePolicy.capture(urls.map {
+            ClipPasteboardItem(
+                types: [ClipCapturePolicy.fileURLType],
+                data: [ClipCapturePolicy.fileURLType: Data($0.absoluteString.utf8)]
+            )
+        }))
     }
 
     private func capture(_ text: String) -> ClipCapture {
