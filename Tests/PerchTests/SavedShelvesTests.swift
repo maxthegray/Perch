@@ -617,6 +617,7 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: dragged.backingFileURLs()[0].path))
         let savedHolding = fixture.library.holding(for: saved.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: savedHolding.itemDir(kept.id).path))
+        XCTAssertEqual(fixture.store.items.map(\.id), [kept.id])
         _ = try fixture.relaunch()
         XCTAssertFalse(FileManager.default.fileExists(atPath: savedHolding.root.path))
     }
@@ -728,12 +729,12 @@ final class SavedShelvesTests: XCTestCase {
 
     /// Perch keeps running behind the question, so a file can land on the shelf meanwhile.
     /// From the list, without opening it.
-    func testDeletingAClosedShelfAsksFirstAndLeavesTheOpenOneAlone() throws {
+    func testDeletingAClosedShelfAsksFirstAndMovesItsItemsToTheOpenOne() throws {
         let fixture = try SavedShelvesFixture()
         defer { fixture.remove() }
         let origin = fixture.rootURL.appendingPathComponent("Downloads/a.pdf")
-        try fixture.addItem("b.pdf")
-        try fixture.addItem("a.pdf", origin: origin)
+        let b = try fixture.addItem("b.pdf")
+        let a = try fixture.addItem("a.pdf", origin: origin)
         fixture.shelves.newShelf()
         let saved = try XCTUnwrap(fixture.library.shelves().first)
         let loose = try fixture.addItem("loose.pdf")
@@ -754,7 +755,7 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertEqual(fixture.deletePrompts.map(\.count), [2, 2])
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.library.holding(for: saved.id).root.path))
         XCTAssertNil(fixture.shelves.openShelf)
-        XCTAssertEqual(fixture.store.items.map(\.id), [loose.id])
+        XCTAssertEqual(fixture.store.items.map(\.id), [a.id, b.id, loose.id])
         XCTAssertEqual(fixture.shelves.pile().count, 1)
         XCTAssertTrue(fixture.shelves.pathsHeldByClosedShelves().isEmpty)
 
@@ -769,6 +770,75 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertNil(fixture.shelves.openShelf)
         XCTAssertTrue(fixture.library.shelves().isEmpty)
         XCTAssertEqual(fixture.deletePrompts.count, 1)
+    }
+
+    func testDeletingTheOpenShelfMovesItsItemsToMain() throws {
+        let (fixture, saved) = try openSavedShelf("a.pdf", "b.pdf")
+        defer { fixture.remove() }
+
+        fixture.shelves.delete(saved.id)
+
+        XCTAssertEqual(fixture.deletePrompts.map(\.destination), ["Default"])
+        XCTAssertEqual(fixture.store.items.map(\.metadata.title), ["b.pdf", "a.pdf", "main.pdf"])
+        XCTAssertTrue(fixture.store.items.allSatisfy {
+            FileManager.default.fileExists(atPath: $0.backingFileURLs()[0].path)
+        })
+        XCTAssertEqual(try fixture.relaunch().store.items.map(\.id), fixture.store.items.map(\.id))
+    }
+
+    func testDeletingAClosedShelfMovesItsItemsToTheOpenSavedShelf() throws {
+        let (fixture, first) = try openSavedShelf("a.pdf")
+        defer { fixture.remove() }
+        fixture.shelves.open(nil)
+        fixture.shelves.newShelf()
+        let second = try XCTUnwrap(fixture.library.shelves().first { $0.id != first.id })
+        fixture.shelves.open(second.id)
+
+        fixture.shelves.delete(first.id)
+
+        XCTAssertEqual(fixture.deletePrompts.map(\.destination), [second.name])
+        XCTAssertEqual(fixture.shelves.openShelf?.id, second.id)
+        XCTAssertEqual(fixture.library.shelves().map(\.id), [second.id])
+        XCTAssertEqual(fixture.store.items.map(\.metadata.title), ["a.pdf", "main.pdf"])
+        XCTAssertTrue(ItemStore.itemIDs(in: fixture.holding).isEmpty)
+    }
+
+    func testAShelfWhoseItemsCannotMoveIsNotDeleted() throws {
+        let (fixture, saved) = try openSavedShelf("a.pdf", "b.pdf")
+        defer { fixture.remove() }
+        let ids = fixture.store.items.map(\.id)
+        var moves = 0
+        // One item moves, the next fails, and the first is moved back.
+        fixture.shelves.moveItem = { source, destination in
+            moves += 1
+            if moves % 3 == 2 { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.moveItem(at: source, to: destination)
+        }
+
+        fixture.shelves.delete(saved.id)
+        XCTAssertEqual(fixture.shelves.openShelf?.id, saved.id)
+        XCTAssertEqual(fixture.store.items.map(\.id), ids)
+
+        fixture.shelves.open(nil)
+        fixture.shelves.delete(saved.id)
+        XCTAssertEqual(fixture.store.items.map(\.metadata.title), ["main.pdf"])
+        XCTAssertEqual(ItemStore.itemIDs(in: fixture.library.holding(for: saved.id)), ids)
+        XCTAssertEqual(fixture.problems, ["Shelf not deleted", "Shelf not deleted"])
+    }
+
+    func testDeletingKeepsAShelfWhoseItemsCouldNotAllBeRead() throws {
+        let (fixture, saved) = try openSavedShelf("damaged.pdf", "fine.pdf")
+        defer { fixture.remove() }
+        let damaged = try XCTUnwrap(fixture.store.items.last)
+        try Data("not json".utf8).write(to: damaged.directoryURL.appendingPathComponent("meta.json"))
+        fixture.shelves.open(nil)
+
+        fixture.shelves.delete(saved.id)
+
+        XCTAssertEqual(fixture.problems, ["Shelf kept"])
+        XCTAssertEqual(fixture.library.shelves().map(\.id), [saved.id])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: damaged.directoryURL.path))
+        XCTAssertEqual(fixture.store.items.map(\.metadata.title), ["fine.pdf", "main.pdf"])
     }
 
     /// A drag-out that fails puts its item back on the shelf it came from.
@@ -1106,7 +1176,7 @@ private final class SavedShelvesFixture {
     var newName: String?
     var confirmsDelete = true
     var whileConfirmingDelete: () -> Void = {}
-    private(set) var deletePrompts: [(name: String, count: Int)] = []
+    private(set) var deletePrompts: [(name: String, count: Int, destination: String)] = []
     private(set) var problems: [String] = []
 
     convenience init() throws {
@@ -1132,8 +1202,8 @@ private final class SavedShelvesFixture {
         shelves.titleChanged = { [unowned self] in self.title = $0 }
         shelves.prompts = SavedShelvesPrompts(
             newName: { [unowned self] _ in self.newName },
-            confirmsDelete: { [unowned self] name, count in
-                self.deletePrompts.append((name, count))
+            confirmsDelete: { [unowned self] name, count, destination in
+                self.deletePrompts.append((name, count, destination))
                 self.whileConfirmingDelete()
                 return self.confirmsDelete
             },

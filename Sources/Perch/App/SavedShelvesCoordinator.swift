@@ -5,7 +5,8 @@ import Foundation
 struct SavedShelvesPrompts {
     /// Current name in, new name out; nil cancels.
     var newName: (String) -> String?
-    var confirmsDelete: (_ name: String, _ itemCount: Int) -> Bool
+    /// `destination` is the shelf the items move to.
+    var confirmsDelete: (_ name: String, _ itemCount: Int, _ destination: String) -> Bool
     var report: (_ title: String, _ detail: String) -> Void
 }
 
@@ -48,7 +49,7 @@ final class SavedShelvesCoordinator {
     var isBusy: () -> Bool = { false }
     var prompts = SavedShelvesPrompts(
         newName: { _ in nil },
-        confirmsDelete: { _, _ in false },
+        confirmsDelete: { _, _, _ in false },
         report: { _, _ in }
     )
     var moveItem: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
@@ -310,34 +311,65 @@ final class SavedShelvesCoordinator {
         show(nil, keepsShelfUp: false, deletingOpenShelf: true)
     }
 
-    /// Delete the open shelf and what is on it, after asking.
+    /// Delete a shelf after asking. What is on it moves to the open shelf, or to the main
+    /// one when the open shelf is the one deleted.
     func delete(_ id: UUID) {
-        guard id != openShelf?.id else { return deleteOpenShelf() }
+        guard let shelf = library.shelves().first(where: { $0.id == id }), !isBusy() else { return }
+        let open = openShelf
+        let isOpen = id == open?.id
         let holding = library.holding(for: id)
+        let destination = isOpen ? library.root : store.holding
+        let destinationName = (isOpen ? nil : open?.name) ?? Self.mainMenuName
         let asked = ItemStore.itemIDs(in: holding)
-        guard let shelf = library.shelves().first(where: { $0.id == id }), !isBusy(),
-              prompts.confirmsDelete(shelf.name, asked.count), openShelf?.id != id else { return }
+        guard prompts.confirmsDelete(shelf.name, asked.count, destinationName),
+              openShelf?.id == open?.id else { return }
         guard !isBusy(), Set(asked).isSuperset(of: ItemStore.itemIDs(in: holding)) else {
-            return reportNotDeleted()
+            prompts.report(
+                "Shelf not deleted", "Something was still arriving on it. Check the shelf, then try again."
+            )
+            return
         }
-        library.remove(id, sparingRetiredItems: store.hasRetiredItems(in: holding))
-        closedShelfPaths.removeValue(forKey: id)
-        PerchLog.action("deleted a closed shelf, \(asked.count) item(s)")
-        pileChanged()
-    }
 
-    private func reportNotDeleted() {
-        prompts.report("Shelf not deleted", "Something was still arriving on it. Check the shelf, then try again.")
+        // A separate store, so the card never sees the steps in between.
+        let working = ItemStore(holding: holding)
+        working.open(holding)
+        let count = working.items.count
+        var problem: (title: String, detail: String)?
+        do {
+            if count > 0 {
+                didMoveItems(try working.moveItems(to: destination, using: moveItem))
+            }
+            if working.unreadableItemCount > 0 {
+                problem = ("Shelf kept", "Perch could not read some of its items, so they were left alone.")
+            }
+        } catch {
+            NSLog("Perch could not empty the deleted shelf: \(error)")
+            problem = ("Shelf not deleted", "Some items could not be moved, so they are still on this shelf.")
+        }
+
+        let isDeleted = problem == nil
+        if isOpen {
+            show(isDeleted ? nil : shelf, keepsShelfUp: !isDeleted, deletingOpenShelf: isDeleted)
+        } else {
+            if isDeleted {
+                library.remove(id, sparingRetiredItems: store.hasRetiredItems(in: holding))
+            }
+            closedShelfPaths.removeValue(forKey: id)
+            // The items were moved behind the open store's back.
+            if count > 0 { store.open(destination) }
+            pileChanged()
+            if count > 0 { didSwitch(false) }
+        }
+        if let problem {
+            prompts.report(problem.title, problem.detail)
+        } else {
+            PerchLog.action("deleted a saved shelf, \(count) item(s) moved")
+        }
     }
 
     func deleteOpenShelf() {
-        let asked = Set(store.items.map(\.id))
-        guard let shelf = openShelf, !isBusy(),
-              prompts.confirmsDelete(shelf.name, asked.count + store.unreadableItemCount),
-              openShelf?.id == shelf.id else { return }
-        guard !isBusy(), asked.isSuperset(of: store.items.map(\.id)) else { return reportNotDeleted() }
-        PerchLog.action("deleted a saved shelf, \(store.items.count) item(s)")
-        show(nil, keepsShelfUp: false, deletingOpenShelf: true)
+        guard let openShelf else { return }
+        delete(openShelf.id)
     }
 
     // MARK: Emptied shelves
