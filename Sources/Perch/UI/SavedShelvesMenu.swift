@@ -79,15 +79,15 @@ extension SavedShelvesPrompts {
             alert.window.initialFirstResponder = field
             return run(alert) ? field.stringValue : nil
         },
-        confirmsDelete: { name, itemCount in
+        confirmsDelete: { name, itemCount, destination in
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "Delete “\(name)”?"
             switch itemCount {
             case 0: alert.informativeText = "This shelf is empty."
-            case 1: alert.informativeText = "Its 1 item will be permanently deleted. This can’t be undone."
+            case 1: alert.informativeText = "Its 1 item will move to “\(destination)”."
             default: alert.informativeText =
-                "Its \(itemCount) items will be permanently deleted. This can’t be undone."
+                "Its \(itemCount) items will move to “\(destination)”."
             }
             alert.addButton(withTitle: "Delete Shelf").hasDestructiveAction = true
             alert.addButton(withTitle: "Cancel")
