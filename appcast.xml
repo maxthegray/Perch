@@ -26,5 +26,20 @@
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.7/Perch.zip" sparkle:edSignature="xcH7Cjgwy1sXUY57W8GIyZLb95k0hWQc8WJ//swD3+mK/R2NOVX2KYhYFZtPrTjlcoC4F9EcKgyoSHtIT8xEBQ==" length="4740122" type="application/octet-stream" />
     </item>
+    <item>
+      <title>Version 1.13.0-beta.1</title>
+      <sparkle:channel>beta</sparkle:channel>
+      <description><![CDATA[
+<ul>
+  <li>Trying saved shelves</li>
+</ul>
+      ]]></description>
+      <sparkle:fullReleaseNotesLink>https://github.com/maxthegray/Perch/releases</sparkle:fullReleaseNotesLink>
+      <pubDate>Sat, 26 Dec 2026 23:52:48 +0000</pubDate>
+      <sparkle:version>1129991</sparkle:version>
+      <sparkle:shortVersionString>1.13.0-beta.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.13.0-beta.1/Perch.zip" sparkle:edSignature="J9OVXFknfnlHnoAkJ9Tj3Qrj7ynzZ0n1DIrAPz1Kk26M5IHi1HLbAbR/56OtsBCtIpLzZcrZGKWtl0pPQNH4Dg==" length="4959477" type="application/octet-stream" />
+    </item>
   </channel>
 </rss>
