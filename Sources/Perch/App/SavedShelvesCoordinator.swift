@@ -245,6 +245,20 @@ final class SavedShelvesCoordinator {
         PerchLog.action("opened \(shelf == nil ? "the main" : "a saved") shelf, \(store.items.count) item(s)")
     }
 
+    /// Whether swiping past the last shelf starts a new one: only while the main shelf has
+    /// something to put away. The pile's own count of an open shelf can be behind.
+    func swipeStartsNew(from pile: [ShelfPileEntry]) -> Bool {
+        guard isEnabled() else { return false }
+        return openShelf == nil ? !store.items.isEmpty : pile.contains { $0.shelfID == nil }
+    }
+
+    func go(to stop: ShelfSwipeStop) {
+        switch stop {
+        case let .shelf(id): open(id)
+        case .newShelf: newShelf()
+        }
+    }
+
     func renameOpenShelf() {
         guard let shelf = openShelf, !renameInPlace(),
               let name = prompts.newName(shelf.name),

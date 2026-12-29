@@ -128,20 +128,35 @@ final class ShelfPileLayoutTests: XCTestCase {
         }
         // With something on the default shelf, and with it empty and left out of the pile.
         for ids in [[nil, one, two], [one, two]] as [[UUID?]] {
-            XCTAssertTrue(entries(ids, open: one).canSwipe)
-            XCTAssertEqual(entries(ids, open: one).shelfID(swiping: 1), two)
-            XCTAssertNil(entries(ids, open: two).shelfID(swiping: 1), "all the way one way is the default shelf")
-            XCTAssertEqual(entries(ids, open: two).shelfID(swiping: -1), one)
-            XCTAssertNil(entries(ids, open: one).shelfID(swiping: -1), "and so is all the way back")
+            XCTAssertTrue(entries(ids, open: one).canSwipe(startsNew: false))
+            XCTAssertEqual(entries(ids, open: one).stop(swiping: 1, startsNew: false), .shelf(two))
+            XCTAssertEqual(entries(ids, open: two).stop(swiping: 1, startsNew: false), .shelf(nil), "all the way one way is the default shelf")
+            XCTAssertEqual(entries(ids, open: two).stop(swiping: -1, startsNew: false), .shelf(one))
+            XCTAssertEqual(entries(ids, open: one).stop(swiping: -1, startsNew: false), .shelf(nil), "and so is all the way back")
         }
         let home = entries([nil, one, two], open: nil)
-        XCTAssertEqual(home.shelfID(swiping: 1), one)
-        XCTAssertEqual(home.shelfID(swiping: -1), two, "back the way you came")
+        XCTAssertEqual(home.stop(swiping: 1, startsNew: false), .shelf(one))
+        XCTAssertEqual(home.stop(swiping: -1, startsNew: false), .shelf(two), "back the way you came")
+    }
+
+    func testANewShelfComesAfterTheLastOne() {
+        let one = UUID(), two = UUID()
+        func entries(open: UUID?, _ ids: [UUID?]) -> [ShelfPileEntry] {
+            ids.map { ShelfPileEntry(shelfID: $0, name: "", itemCount: 1, previews: [], isOpen: $0 == open) }
+        }
+        let all: [UUID?] = [nil, one, two]
+        XCTAssertEqual(entries(open: two, all).stop(swiping: 1, startsNew: true), .newShelf)
+        XCTAssertEqual(entries(open: nil, all).stop(swiping: -1, startsNew: true), .newShelf)
+        XCTAssertEqual(entries(open: nil, all).stop(swiping: 1, startsNew: true), .shelf(one))
+        XCTAssertEqual(entries(open: one, all).stop(swiping: -1, startsNew: true), .shelf(nil))
+        XCTAssertTrue(entries(open: nil, [nil]).canSwipe(startsNew: true), "the very first saved shelf")
+        XCTAssertEqual(entries(open: nil, [nil]).stop(swiping: 1, startsNew: true), .newShelf)
+        XCTAssertTrue(entries(open: nil, [nil]).hint(swiping: 1, startsNew: true).isNew)
     }
 
     func testThereIsNothingToSwipeToWithoutSavedShelves() {
-        XCTAssertFalse([ShelfPileEntry]().canSwipe)
-        XCTAssertFalse([ShelfPileEntry(shelfID: nil, name: "", itemCount: 3, previews: [], isOpen: true)].canSwipe)
-        XCTAssertTrue([ShelfPileEntry(shelfID: UUID(), name: "", itemCount: 3, previews: [], isOpen: true)].canSwipe)
+        XCTAssertFalse([ShelfPileEntry]().canSwipe(startsNew: false))
+        XCTAssertFalse([ShelfPileEntry(shelfID: nil, name: "", itemCount: 3, previews: [], isOpen: true)].canSwipe(startsNew: false))
+        XCTAssertTrue([ShelfPileEntry(shelfID: UUID(), name: "", itemCount: 3, previews: [], isOpen: true)].canSwipe(startsNew: false))
     }
 }

@@ -37,7 +37,7 @@ struct ShelfSettingsPane: View {
             Section {
                 Toggle(isOn: $savedShelves) {
                     Text("Multiple shelves")
-                    Text("Point at the shelf and click + to put everything on it away and start fresh. Swipe sideways to flip through your shelves.")
+                    Text("Point at the shelf and click + to put everything on it away and start fresh. Swipe sideways to flip through your shelves, or past the last one to start fresh.")
                 }
             }
 

@@ -252,7 +252,7 @@ final class SavedShelvesTests: XCTestCase {
             fixture.shelves.newShelf()
         }
         fixture.shelves.open(fixture.library.shelves()[0].id)
-        func swipe(_ step: Int) { fixture.shelves.open(fixture.shelves.pile().shelfID(swiping: step)) }
+        func swipe(_ step: Int) { fixture.swipe(step) }
 
         var visited: [String] = []
         for _ in 0..<4 { swipe(1); visited.append(fixture.shelves.openShelf?.name ?? "default") }
@@ -266,6 +266,38 @@ final class SavedShelvesTests: XCTestCase {
         XCTAssertEqual(fixture.shelves.pile().map(\.name), ["", "b", "a"])
         swipe(-1)
         XCTAssertEqual(fixture.store.items.map(\.id), [dropped.id])
+    }
+
+    func testSwipingPastTheLastShelfPutsAFullMainAway() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        fixture.swipe(1)
+        XCTAssertTrue(fixture.library.shelves().isEmpty, "nothing to put away")
+
+        let first = try fixture.addItem("a.pdf")
+        fixture.swipe(1)
+        XCTAssertEqual(fixture.library.shelves().map(\.name), ["a"])
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertTrue(fixture.store.items.isEmpty)
+        fixture.swipe(-1)
+        XCTAssertEqual(fixture.store.items.map(\.id), [first.id], "back the way you came")
+
+        fixture.swipe(-1)
+        try fixture.addItem("b.pdf")
+        fixture.swipe(1)
+        XCTAssertEqual(fixture.shelves.openShelf?.name, "a")
+        fixture.swipe(1)
+        XCTAssertEqual(fixture.library.shelves().map(\.name), ["b", "a"])
+        XCTAssertNil(fixture.shelves.openShelf)
+        XCTAssertTrue(fixture.store.items.isEmpty)
+    }
+
+    func testSwipingStartsNothingNewWhileTheFeatureIsOff() throws {
+        let fixture = try SavedShelvesFixture()
+        defer { fixture.remove() }
+        try fixture.addItem("a.pdf")
+        fixture.shelves.isEnabled = { false }
+        XCTAssertFalse(fixture.shelves.swipeStartsNew(from: fixture.shelves.pile()))
     }
 
     func testAMainWithSomethingOnItStaysInThePile() throws {
@@ -1214,5 +1246,13 @@ private final class CopiedFiles {
         coordinator.setEnabled(false)
         UserDefaults.standard.set(savedSwitch, forKey: PerchSettings.clipboardEnabled)
         pasteboard.releaseGlobally()
+    }
+}
+
+@MainActor
+private extension SavedShelvesFixture {
+    func swipe(_ step: Int) {
+        let pile = shelves.pile()
+        shelves.go(to: pile.stop(swiping: step, startsNew: shelves.swipeStartsNew(from: pile)))
     }
 }

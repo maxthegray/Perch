@@ -14,19 +14,29 @@ struct ShelfPileEntry: Identifiable {
     var id: String { shelfID?.uuidString ?? "main" }
 }
 
+/// Where a swipe can lead.
+enum ShelfSwipeStop: Equatable {
+    /// Nil for the main shelf.
+    case shelf(UUID?)
+    /// Puts away what is on the main shelf, like the + button.
+    case newShelf
+}
+
 extension [ShelfPileEntry] {
     /// Swiping goes round through the saved shelves and the main one, which is there to
-    /// swipe to even while it is empty and left out of the pile.
-    private var loop: [UUID?] {
-        [nil] + map(\.shelfID).filter { $0 != nil }
+    /// swipe to even while it is empty and left out of the pile. While it isn't empty, a new
+    /// shelf comes after the last one.
+    private func loop(startsNew: Bool) -> [ShelfSwipeStop] {
+        [.shelf(nil)] + compactMap(\.shelfID).map { .shelf($0) } + (startsNew ? [.newShelf] : [])
     }
 
-    var canSwipe: Bool { loop.count > 1 }
+    func canSwipe(startsNew: Bool) -> Bool { loop(startsNew: startsNew).count > 1 }
 
-    /// The shelf a swipe leads to, nil being the main one.
-    func shelfID(swiping step: Int) -> UUID? {
-        let loop = loop
-        guard let open = first(where: \.isOpen), let index = loop.firstIndex(of: open.shelfID) else { return nil }
+    func stop(swiping step: Int, startsNew: Bool) -> ShelfSwipeStop {
+        let loop = loop(startsNew: startsNew)
+        guard let open = first(where: \.isOpen), let index = loop.firstIndex(of: .shelf(open.shelfID)) else {
+            return .shelf(nil)
+        }
         return loop[(index + step + loop.count) % loop.count]
     }
 }

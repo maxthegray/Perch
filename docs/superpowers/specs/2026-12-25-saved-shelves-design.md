@@ -65,8 +65,8 @@ On the card:
   pencil and a trash can. The trash asks first, like Delete Shelf, and leaves the list open. Moving the pointer away, Escape or a click between rows closes the list.
 - **Swiping.** Two fingers sideways on the card go through the shelves, Main first and then newest to
   oldest, then round to Main again. Max: "swiping left all the way should create the default shelf again".
-  Main is always in the loop, even empty and left out of the pile, so all the way in either direction is a
-  fresh shelf. One swipe is one shelf, however long it coasts. The card follows the fingers a little and
+  Main is always in the loop, even empty and left out of the pile. While Main has something on it, a New
+  shelf stop after the last shelf does what + does, so all the way round is always a fresh shelf. One swipe is one shelf, however long it coasts. The card follows the fingers a little and
   springs back from a small nudge. The old card flies off the way the fingers went. While it gives way, a
   label beside it names the shelf it is heading for, or shows the house for Main. It is on the side that
   shelf comes from, or the open side when the card is against the edge of the screen, never on the card.

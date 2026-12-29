@@ -7,6 +7,7 @@ struct ShelfSwipeHint: Equatable {
     var name: String
     var isEmpty: Bool
     var step: Int
+    var isNew = false
 
     /// On the side the shelf comes from, or the other one where the card is against the edge
     /// of the screen. A card as wide as the screen has it below its pile, or above.
@@ -30,8 +31,10 @@ struct ShelfSwipeHint: Equatable {
 }
 
 extension [ShelfPileEntry] {
-    func hint(swiping step: Int) -> ShelfSwipeHint {
-        let id = shelfID(swiping: step)
+    func hint(swiping step: Int, startsNew: Bool) -> ShelfSwipeHint {
+        guard case let .shelf(id) = stop(swiping: step, startsNew: startsNew) else {
+            return ShelfSwipeHint(name: "New shelf", isEmpty: true, step: step, isNew: true)
+        }
         let shelf = first { $0.shelfID == id }
         return ShelfSwipeHint(name: shelf?.name ?? "", isEmpty: shelf?.itemCount ?? 0 == 0, step: step)
     }
@@ -91,6 +94,7 @@ struct ShelfSwipeLabelView: View {
     var body: some View {
         HStack(spacing: 6) {
             if hint.step < 0 { chevron("chevron.left") }
+            if hint.isNew { Image(systemName: "plus") }
             if hint.name.isEmpty {
                 Image(systemName: "house.fill")
                 if hint.isEmpty { Text("Empty") }

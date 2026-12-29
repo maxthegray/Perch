@@ -3925,8 +3925,10 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
 
     // MARK: Swiping between shelves
 
+    private var swipeStartsNew: Bool { savedShelves.swipeStartsNew(from: pile.entries) }
+
     private func handleSwipe(_ event: NSEvent) -> Bool {
-        guard panel.isVisible, pile.entries.canSwipe else { return false }
+        guard panel.isVisible, pile.entries.canSwipe(startsNew: swipeStartsNew) else { return false }
         let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
         let result = swipe.handle(
             ShelfSwipeTracker.Input(
@@ -3955,7 +3957,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
         // The open list already says where everything is.
         guard distance != 0, !pile.isSpread, let card = cardPull.restingFrame else { return swipeLabel.hide() }
         swipeLabel.show(
-            pile.entries.hint(swiping: distance < 0 ? 1 : -1),
+            pile.entries.hint(swiping: distance < 0 ? 1 : -1, startsNew: swipeStartsNew),
             pulled: distance, card: card, over: panel, theme: themeStore.theme
         )
     }
@@ -3967,13 +3969,13 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             return
         }
         markRevealUsed()
-        let next = pile.entries.shelfID(swiping: step)
+        let next = pile.entries.stop(swiping: step, startsNew: swipeStartsNew)
         let pulled = panel.frame
         let picture = ShelfCardFlight.picture(of: panel)
         cardPull.end()
         let card = panel.frame
         pile.setSpread(false)
-        savedShelves.open(next)
+        savedShelves.go(to: next)
         pile.holdPointer(at: card, catchesScrolls: true)
         if let picture {
             ShelfCardFlight.throwAside(

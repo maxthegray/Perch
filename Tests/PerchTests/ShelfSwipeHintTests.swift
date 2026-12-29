@@ -12,13 +12,13 @@ final class ShelfSwipeHintTests: XCTestCase {
             ShelfPileEntry(shelfID: one, name: "Taxes", itemCount: 2, previews: [], isOpen: true),
             ShelfPileEntry(shelfID: two, name: "Robot", itemCount: 1, previews: [], isOpen: false)
         ]
-        XCTAssertEqual(entries.hint(swiping: 1), ShelfSwipeHint(name: "Robot", isEmpty: false, step: 1))
+        XCTAssertEqual(entries.hint(swiping: 1, startsNew: false), ShelfSwipeHint(name: "Robot", isEmpty: false, step: 1))
         XCTAssertEqual(
-            entries.hint(swiping: -1), ShelfSwipeHint(name: "", isEmpty: true, step: -1),
+            entries.hint(swiping: -1, startsNew: false), ShelfSwipeHint(name: "", isEmpty: true, step: -1),
             "the default shelf, empty and left out of the pile"
         )
         let main = ShelfPileEntry(shelfID: nil, name: "", itemCount: 3, previews: [], isOpen: false)
-        XCTAssertEqual(([main] + entries).hint(swiping: -1), ShelfSwipeHint(name: "", isEmpty: false, step: -1))
+        XCTAssertEqual(([main] + entries).hint(swiping: -1, startsNew: false), ShelfSwipeHint(name: "", isEmpty: false, step: -1))
     }
 
     func testItSitsOnTheSideTheShelfComesFrom() {
