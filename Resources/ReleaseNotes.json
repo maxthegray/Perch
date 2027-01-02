@@ -2,6 +2,21 @@
   "comment": "The one source of truth for what changed in each release. Scripts/release.sh turns the matching entry into the appcast description Sparkle links to before installing, and into the GitHub release body. Newest first. A release with no entry here is refused by release.sh. By default an entry opens no window on launch, since a fix does not earn an interruption. Add \"showsWhatsNew\": true for a release notable enough to announce itself. The welcome window is only ever shown automatically to new installs.",
   "versions": [
     {
+      "version": "1.13.0-beta.2",
+      "highlights": [
+        {
+          "symbol": "plus",
+          "title": "Swipe to a new shelf",
+          "detail": "Keep swiping past your last saved shelf to put away what's on the default shelf and start fresh."
+        },
+        {
+          "symbol": "square.stack",
+          "title": "Saved shelves move with the card",
+          "detail": "The shelves underneath no longer come apart from the card when you click it or put it away."
+        }
+      ]
+    },
+    {
       "version": "1.13.0-beta.1",
       "showsWhatsNew": true,
       "highlights": [
