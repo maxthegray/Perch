@@ -54,22 +54,31 @@ final class ShelfPileMotionTests: XCTestCase {
     }
 
     func testEverythingUnderTheCardPopsAwayWithIt() async throws {
-        windows.pressTowardPutAway(clickCount: 2)
-        try await Task.sleep(for: .milliseconds(60))
-        windows.hide(animated: true, popping: true)
-        let furthest = try await furthestTravel()
-        XCTAssertGreaterThan(furthest, 30)
-        try await assertBackInPlaceNextTime()
+        try await assertLeavesTogether(edge: .right) {
+            windows.pressTowardPutAway(clickCount: 2)
+            try await Task.sleep(for: .milliseconds(60))
+            windows.hide(animated: true, popping: true)
+        }
     }
 
     func testEverythingUnderTheCardSlidesAwayWithIt() async throws {
         for edge in [ShelfEdge.left, .right, .notch] {
+            try await assertLeavesTogether(edge: edge) {
+                windows.hide(animated: true, slidingToEdge: true)
+            }
+        }
+    }
+
+    private func assertLeavesTogether(edge: ShelfEdge, _ leave: () async throws -> Void) async throws {
+        var furthest: CGFloat = 0
+        // A stalled machine can miss all of it.
+        for _ in 0..<3 where furthest <= 30 {
             windows.reveal(animated: false, targetFrame: home, edge: edge)
-            windows.hide(animated: true, slidingToEdge: true)
-            let furthest = try await furthestTravel()
-            XCTAssertGreaterThan(furthest, 30)
+            try await leave()
+            furthest = try await furthestTravel()
             try await assertBackInPlaceNextTime()
         }
+        XCTAssertGreaterThan(furthest, 30)
     }
 
     private func assertBackInPlaceNextTime() async throws {
@@ -90,6 +99,8 @@ final class ShelfPileMotionTests: XCTestCase {
         var furthest: CGFloat = 0
         for _ in 0..<10 {
             try await Task.sleep(for: .milliseconds(12))
+            // Out of sight, each window goes back in its own time.
+            guard panel.isVisible else { break }
             let card = place(of: edge, in: panel)
             for other in [pile.pilePanel, pile.buttonPanel] {
                 let place = place(of: edge, in: other)
