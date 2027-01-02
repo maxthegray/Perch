@@ -27,19 +27,20 @@
       <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.12.7/Perch.zip" sparkle:edSignature="xcH7Cjgwy1sXUY57W8GIyZLb95k0hWQc8WJ//swD3+mK/R2NOVX2KYhYFZtPrTjlcoC4F9EcKgyoSHtIT8xEBQ==" length="4740122" type="application/octet-stream" />
     </item>
     <item>
-      <title>Version 1.13.0-beta.1</title>
+      <title>Version 1.13.0-beta.2</title>
       <sparkle:channel>beta</sparkle:channel>
       <description><![CDATA[
 <ul>
-  <li>Trying saved shelves</li>
+  <li><b>Swipe to a new shelf</b><br>Keep swiping past your last saved shelf to put away what's on the default shelf and start fresh.</li>
+  <li><b>Saved shelves move with the card</b><br>The shelves underneath no longer come apart from the card when you click it or put it away.</li>
 </ul>
       ]]></description>
       <sparkle:fullReleaseNotesLink>https://github.com/maxthegray/Perch/releases</sparkle:fullReleaseNotesLink>
-      <pubDate>Sat, 26 Dec 2026 23:52:48 +0000</pubDate>
-      <sparkle:version>1129991</sparkle:version>
-      <sparkle:shortVersionString>1.13.0-beta.1</sparkle:shortVersionString>
+      <pubDate>Sat, 02 Jan 2027 02:55:16 +0000</pubDate>
+      <sparkle:version>1129992</sparkle:version>
+      <sparkle:shortVersionString>1.13.0-beta.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.13.0-beta.1/Perch.zip" sparkle:edSignature="J9OVXFknfnlHnoAkJ9Tj3Qrj7ynzZ0n1DIrAPz1Kk26M5IHi1HLbAbR/56OtsBCtIpLzZcrZGKWtl0pPQNH4Dg==" length="4959477" type="application/octet-stream" />
+      <enclosure url="https://github.com/maxthegray/Perch/releases/download/v1.13.0-beta.2/Perch.zip" sparkle:edSignature="wBP9olTj12Uno31t9wHeBocwuujx3WM+KC1q+SNcyGPkccWT1eSXjwr1qV58bPHbwcBTY+2rLBWqKpgw/g45Dw==" length="4967885" type="application/octet-stream" />
     </item>
   </channel>
 </rss>
