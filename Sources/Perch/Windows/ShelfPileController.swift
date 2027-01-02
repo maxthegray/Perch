@@ -37,7 +37,8 @@ final class ShelfPileController {
 
     let pilePanel = ShelfPanel(contentRect: .zero)
     let pileView: ShelfPileHostView
-    let buttonPanel = ShelfPanel(contentRect: NSRect(x: 0, y: 0, width: 38, height: 38))
+    private static let buttonSize: CGFloat = 38
+    let buttonPanel = ShelfPanel(contentRect: NSRect(x: 0, y: 0, width: buttonSize, height: buttonSize))
     private let buttonView: ShelfRoundButtonHostView
     private let card: NSWindow
     private let themeStore: ThemeStore
@@ -62,6 +63,10 @@ final class ShelfPileController {
     private var isDragActive = false
     /// Where the card rests while a swipe pulls on it.
     private var restingCard: NSRect?
+    /// While the card moves within its window, these windows have room to move as well.
+    private var isFollowing = false
+    private var followingEnd: Task<Void, Never>?
+    private static let motionKey = "perch.card.motion"
 
     /// Where the card was when a click or swipe made it smaller. Until the pointer leaves
     /// that spot, it still counts as being on the card.
@@ -126,6 +131,7 @@ final class ShelfPileController {
         cardObservers.forEach(NotificationCenter.default.removeObserver)
         cardObservers = []
         foldTask?.cancel()
+        followingEnd?.cancel()
         pointerWatch?.cancel()
         setCatchesEscape(false)
         for panel in [pilePanel, buttonPanel] {
@@ -174,6 +180,7 @@ final class ShelfPileController {
     /// Follow the card's own appearing and disappearing.
     func cardPhaseDidChange(_ phase: ShelfMouseEventPolicy.PanelPhase, isPeeking: Bool) {
         let wasUp = isCardUp
+        if self.phase == .hiding, phase != .hiding { stopFollowing() }
         self.phase = phase
         self.isPeeking = isPeeking
         let opacity = isPeeking ? ShelfWindowController.peekOpacity : 1
@@ -185,7 +192,7 @@ final class ShelfPileController {
         case .hiding:
             fold()
             hold = nil
-            fade(to: 0, over: ShelfWindowController.hideDuration)
+            fade(to: 0, over: ShelfWindowController.hideDuration, timing: ShelfWindowController.hideCurve)
         case .revealing:
             pilePanel.alphaValue = 0
             // The card is ordered in right after this, and can't take anything along before.
@@ -202,10 +209,53 @@ final class ShelfPileController {
         refreshButton()
     }
 
-    private func fade(to opacity: CGFloat, over duration: TimeInterval) {
+    private func fade(to opacity: CGFloat, over duration: TimeInterval, timing: CAMediaTimingFunction? = nil) {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
+            if let timing { context.timingFunction = timing }
             pilePanel.animator().alphaValue = opacity
+        }
+    }
+
+    // MARK: Moving with the card
+
+    func follow(_ motion: ShelfCardMotion) {
+        guard pilePanel.isVisible || buttonPanel.isVisible else { return }
+        isFollowing = true
+        if pilePanel.isVisible {
+            pilePanel.setFrame(pilePanel.frame.union(card.frame), display: false)
+            model.geometry.window = pilePanel.frame
+        }
+        placeButton()
+        applyMousePolicy()
+
+        for panel in [pilePanel, buttonPanel] where panel.isVisible {
+            guard let view = panel.contentView, let layer = view.layer else { continue }
+            view.layoutSubtreeIfNeeded()
+            // A view's layer moves in its window's coordinates, whichever way up the view is.
+            let card = panel.convertFromScreen(card.frame)
+            let start = layer.presentation()?.transform ?? CATransform3DIdentity
+            motion.move(layer, card: card, from: start, key: Self.motionKey)
+        }
+        if let timing = motion.fade {
+            fade(to: 0, over: ShelfWindowController.hideDuration, timing: timing)
+        }
+
+        followingEnd?.cancel()
+        guard let duration = motion.duration else { return }
+        followingEnd = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            guard let self, !Task.isCancelled else { return }
+            self.isFollowing = false
+            self.place()
+        }
+    }
+
+    private func stopFollowing() {
+        followingEnd?.cancel()
+        isFollowing = false
+        for panel in [pilePanel, buttonPanel] {
+            panel.contentView?.layer?.removeAnimation(forKey: Self.motionKey)
         }
     }
 
@@ -221,7 +271,8 @@ final class ShelfPileController {
     private func applyMousePolicy() {
         let ignores = phase != .revealed || isPeeking || isDragActive
         pilePanel.ignoresMouseEvents = ignores || !showsEdges
-        buttonPanel.ignoresMouseEvents = ignores || !showsButton
+        // With room to move, the button's window also covers part of the card.
+        buttonPanel.ignoresMouseEvents = ignores || !showsButton || isFollowing
     }
 
     // MARK: Placement
@@ -265,6 +316,7 @@ final class ShelfPileController {
         let isWide = isSpread || isFolding
         var window = isWide ? layout.restingWindow.union(layout.spreadWindow) : layout.restingWindow
         if let hold, hold.catchesScrolls { window = window.union(hold.frame) }
+        if isFollowing { window = window.union(card) }
         var tucked = layout.tucked
         if restingCard != nil {
             // The pulled card uncovers more of them than their edges.
@@ -541,7 +593,8 @@ final class ShelfPileController {
     }
 
     private func refreshEdges() {
-        if model.showsEdges != showsEdges { model.showsEdges = showsEdges }
+        // They leave along with the card, rather than going back behind it.
+        if phase != .hiding, model.showsEdges != showsEdges { model.showsEdges = showsEdges }
         applyMousePolicy()
     }
 
@@ -565,12 +618,13 @@ final class ShelfPileController {
     }
 
     private func placeButton() {
-        let card = card.frame, size = buttonPanel.frame.size
+        let card = card.frame, size = Self.buttonSize
         let floor = (self.card.screen?.frame.minY).map { $0 < card.minY ? $0 : -.infinity } ?? -.infinity
-        buttonPanel.setFrameOrigin(NSPoint(
-            x: card.midX - size.width / 2,
-            y: max(card.minY - 9 - size.height / 2, floor)
-        ))
+        let frame = NSRect(
+            x: card.midX - size / 2, y: max(card.minY - 9 - size / 2, floor), width: size, height: size
+        )
+        // The same amount above and below leaves the button where it is.
+        buttonPanel.setFrame(isFollowing ? frame.insetBy(dx: 0, dy: -card.height / 3) : frame, display: false)
     }
 
     private func pressButton() {

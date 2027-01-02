@@ -3882,6 +3882,7 @@ final class ShelfController: ShelfDropHandling, EdgeStripDelegate {
             if $0 == nil { self?.swipeLabel.hide() }
         }
         windowController.onPhaseChange = { [weak self] in self?.pile.cardPhaseDidChange($0, isPeeking: $1) }
+        windowController.onMotion = { [weak self] in self?.pile.follow($0) }
 
         // Published before the change; the button reads the state after it.
         hostView.interaction.$isCardHovered.map { _ in () }
